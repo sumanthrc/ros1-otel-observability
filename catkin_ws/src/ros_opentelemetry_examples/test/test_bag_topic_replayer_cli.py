@@ -1949,6 +1949,155 @@ def test_bounded_replay_emits_correlated_loki_logs_for_each_message():
         )
 
 
+def test_bounded_replay_attaches_optional_safe_scalar_base_status_fields():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "rosbag.py").write_text(
+            """
+class _Stamp:
+    def __init__(self, stamp):
+        self.secs = int(stamp)
+        self.nsecs = int(round((stamp - self.secs) * 1000000000))
+
+class _ScalarBaseStatus:
+    __slots__ = [
+        "header",
+        "battery_voltage",
+        "battery_charge_percentage",
+        "charging",
+        "motion_state",
+        "error_codes",
+    ]
+    _slot_types = [
+        "std_msgs/Header",
+        "float32",
+        "float32",
+        "bool",
+        "uint8",
+        "uint8[]",
+    ]
+
+    def deserialize(self, payload):
+        self.header = object()
+        self.battery_voltage = 37.5
+        self.battery_charge_percentage = 92.25
+        self.charging = True
+        self.motion_state = 3
+        self.error_codes = [1, 2, 3]
+
+class _MissingScalarBaseStatus:
+    __slots__ = ["header", "error_codes"]
+    _slot_types = ["std_msgs/Header", "uint8[]"]
+
+    def deserialize(self, payload):
+        self.header = object()
+        self.error_codes = [9]
+
+class Bag:
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def get_type_and_topic_info(self):
+        return None, {"/status/base_status": object()}
+
+    def read_messages(self, topics=None, raw=False):
+        yield (
+            "/status/base_status",
+            ("exr_msgs/MobileBaseStatus", b"scalar-fields", "fake-md5", (0, 0), _ScalarBaseStatus),
+            _Stamp(1.0),
+        )
+        yield (
+            "/status/base_status",
+            ("exr_msgs/MobileBaseStatus", b"missing-fields", "fake-md5", (0, 0), _MissingScalarBaseStatus),
+            _Stamp(1.1),
+        )
+""",
+            encoding="utf-8",
+        )
+        bag = Path(temp_dir) / "base-status-fields.bag"
+        bag.write_bytes(b"fake bag; rosbag module supplies messages")
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = os.pathsep.join([str(fake_modules), env["PYTHONPATH"]])
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "2",
+                "--no-preserve-timing",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        trace = telemetry.trace(replay_manifest["root_trace_id"])
+        span_tags = [
+            _span_tags(span)
+            for span in trace["data"][0]["spans"]
+            if span["operationName"] == "bag replay publish message"
+        ]
+        response = telemetry.loki_query(replay_manifest["root_trace_id"])
+        message_logs = [
+            json.loads(value[1])
+            for stream in response["data"]["result"]
+            for value in stream["values"]
+            if json.loads(value[1]).get("event") == "message-replayed"
+        ]
+
+        expected_fields = {
+            "battery_voltage": 37.5,
+            "battery_charge_percentage": 92.25,
+            "charging": True,
+            "motion_state": 3,
+        }
+        assert replay_manifest["message_count"] == 2
+        assert replay_manifest["messages"][0]["base_status_fields"] == expected_fields
+        assert "base_status_fields" not in replay_manifest["messages"][1]
+        for name, value in expected_fields.items():
+            assert span_tags[0][f"base_status.{name}"] == value
+        assert "base_status.error_codes" not in span_tags[0]
+        assert "base_status.battery_voltage" not in span_tags[1]
+        assert message_logs[0]["base_status_fields"] == expected_fields
+        assert "base_status_fields" not in message_logs[1]
+
+
 def test_bounded_replay_exports_only_hashes_and_safe_payload_scalars():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"

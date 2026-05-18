@@ -350,9 +350,9 @@
         "Confirm both runs process the requested inputs.",
         "Confirm exporter endpoint overrides are visible in telemetry setup or documented diagnostics."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:49:32Z",
       "last_error": null
     },
     {
@@ -366,9 +366,9 @@
         "Confirm safe scalar fields are attached as optional enrichment.",
         "Confirm missing fields do not fail the replay."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:56:32Z",
       "last_error": null
     },
     {

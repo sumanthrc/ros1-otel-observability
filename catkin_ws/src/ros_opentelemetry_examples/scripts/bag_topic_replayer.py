@@ -16,6 +16,23 @@ import ros_opentelemetry_py as otel
 
 DEFAULT_LIMIT = 10
 DEFAULT_TOPIC = "/status/base_status"
+SAFE_SCALAR_SLOT_TYPES = {
+    "bool",
+    "byte",
+    "char",
+    "float32",
+    "float64",
+    "double",
+    "int8",
+    "int16",
+    "int32",
+    "int64",
+    "string",
+    "uint8",
+    "uint16",
+    "uint32",
+    "uint64",
+}
 
 
 def env_int(name: str, default: int) -> int:
@@ -38,6 +55,34 @@ def bag_time_to_float(stamp) -> float:
 
 def payload_hash(serialized_payload: bytes) -> str:
     return hashlib.sha256(serialized_payload).hexdigest()
+
+
+def extract_base_status_fields(raw_message) -> dict:
+    if len(raw_message) < 5:
+        return {}
+    _message_type, serialized_payload, _message_md5, _position, message_class = raw_message[:5]
+    try:
+        message = message_class()
+        message.deserialize(serialized_payload)
+    except Exception:
+        return {}
+
+    slots = getattr(message, "__slots__", [])
+    slot_types = getattr(message, "_slot_types", [])
+    fields = {}
+    for name, slot_type in zip(slots, slot_types):
+        if slot_type not in SAFE_SCALAR_SLOT_TYPES:
+            continue
+        value = getattr(message, name, None)
+        if isinstance(value, bool):
+            fields[name] = value
+        elif isinstance(value, int) and not isinstance(value, bool):
+            fields[name] = value
+        elif isinstance(value, float):
+            fields[name] = value
+        elif isinstance(value, str):
+            fields[name] = value
+    return fields
 
 
 def manifest_path_for(root_dir: str, original_topic: str, trace_id: str) -> str:
@@ -243,6 +288,7 @@ def main(argv=None) -> int:
                 message_type, serialized_payload, message_md5 = raw_message[:3]
                 message_payload_hash = payload_hash(serialized_payload)
                 payload_size_bytes = len(serialized_payload)
+                base_status_fields = extract_base_status_fields(raw_message)
                 if first_stamp is None:
                     first_stamp = bag_stamp
                 last_stamp = bag_stamp
@@ -259,29 +305,33 @@ def main(argv=None) -> int:
                     span.set_attribute("message.sequence", bag_index)
                     span.set_attribute("bag.timestamp", bag_stamp)
                     span.set_attribute("ros.message_type", message_type)
-                    emit_replay_log(
-                        "Bag topic message processed",
-                        event="message-replayed",
-                        original_topic=args.topic,
-                        instrumented_topic=instrumented_topic,
-                        bag_index=bag_index,
-                        bag_stamp=bag_stamp,
-                        sequence=bag_index,
-                        bag_timestamp=bag_stamp,
-                        payload_hash=message_payload_hash,
-                        payload_size_bytes=payload_size_bytes,
-                    )
-                    messages.append(
-                        {
-                            "bag_index": bag_index,
-                            "bag_stamp": bag_stamp,
-                            "bag_timestamp": bag_stamp,
-                            "message_type": message_type,
-                            "payload_hash": message_payload_hash,
-                            "payload_size_bytes": payload_size_bytes,
-                            "sequence": bag_index,
-                        }
-                    )
+                    for field_name, field_value in base_status_fields.items():
+                        span.set_attribute(f"base_status.{field_name}", field_value)
+                    log_fields = {
+                        "event": "message-replayed",
+                        "original_topic": args.topic,
+                        "instrumented_topic": instrumented_topic,
+                        "bag_index": bag_index,
+                        "bag_stamp": bag_stamp,
+                        "sequence": bag_index,
+                        "bag_timestamp": bag_stamp,
+                        "payload_hash": message_payload_hash,
+                        "payload_size_bytes": payload_size_bytes,
+                    }
+                    manifest_message = {
+                        "bag_index": bag_index,
+                        "bag_stamp": bag_stamp,
+                        "bag_timestamp": bag_stamp,
+                        "message_type": message_type,
+                        "payload_hash": message_payload_hash,
+                        "payload_size_bytes": payload_size_bytes,
+                        "sequence": bag_index,
+                    }
+                    if base_status_fields:
+                        log_fields["base_status_fields"] = base_status_fields
+                        manifest_message["base_status_fields"] = base_status_fields
+                    emit_replay_log("Bag topic message processed", **log_fields)
+                    messages.append(manifest_message)
                     otel.record_bag_topic_message(
                         bag_path, args.topic, instrumented_topic, "ok"
                     )
