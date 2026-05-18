@@ -195,8 +195,11 @@ def main(argv=None) -> int:
                         {
                             "bag_index": bag_index,
                             "bag_stamp": bag_time_to_float(stamp),
+                            "bag_timestamp": bag_time_to_float(stamp),
+                            "message_type": message_type,
                             "payload_hash": message_payload_hash,
                             "payload_size_bytes": payload_size_bytes,
+                            "sequence": bag_index,
                         }
                     )
                     otel.record_bag_topic_message(
@@ -239,11 +242,13 @@ def main(argv=None) -> int:
         return 1
 
     manifest = {
+        "base_status_topic": args.topic,
         "bag_path": bag_path,
         "original_topic": args.topic,
         "instrumented_topic": instrumented_topic,
         "replay_mode": replay_mode,
         "message_count": len(messages),
+        "replay_trace_id": root_trace_id,
         "root_trace_id": root_trace_id,
         "first_stamp": first_stamp,
         "last_stamp": last_stamp,

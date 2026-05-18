@@ -668,6 +668,68 @@ def force_flush():
         ) in result.stdout
 
 
+def test_bounded_replay_manifest_ties_trace_to_processed_messages():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(
+        ["/opt/ros/noetic/lib", env.get("LD_LIBRARY_PATH", "")]
+    )
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            "/opt/ros/noetic/lib/python3/dist-packages",
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert result.stdout.strip().splitlines()[-1] == str(manifest)
+
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        assert replay_manifest["bag_path"] == str(bag)
+        assert replay_manifest["original_topic"] == "/status/base_status"
+        assert replay_manifest["base_status_topic"] == "/status/base_status"
+        assert replay_manifest["replay_trace_id"]
+        assert replay_manifest["root_trace_id"] == replay_manifest["replay_trace_id"]
+        assert replay_manifest["message_count"] == 3
+        assert len(replay_manifest["messages"]) == 3
+        for sequence, message in enumerate(replay_manifest["messages"]):
+            assert message["sequence"] == sequence
+            assert isinstance(message["bag_timestamp"], float)
+            assert message["message_type"] == "exr_msgs/MobileBaseStatus"
+            assert len(message["payload_hash"]) == 64
+
+
 def test_bounded_replay_creates_one_jaeger_root_trace_with_message_children():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
