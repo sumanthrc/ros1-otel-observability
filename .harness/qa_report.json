@@ -1,0 +1,38 @@
+{
+  "verdict": "fail",
+  "cycle": 1,
+  "evaluated_at": "2026-05-18T17:05:48.243867Z",
+  "criticals": [
+    {
+      "feature_id": "F017",
+      "criterion": "feature_completeness",
+      "evidence": "Ran `timeout 90 env JAEGER_URL=http://127.0.0.1:9 bash scripts/verify_bag_topic_replay.sh`. The script exited non-zero, but the reported failure was `verify_bag_topic_replay: timed out waiting for Jaeger at http://127.0.0.1:9`; it does not name missing Jaeger replay trace evidence as required by acceptance step 3.",
+      "severity": "blocker"
+    },
+    {
+      "feature_id": "F018",
+      "criterion": "feature_completeness",
+      "evidence": "Ran `timeout 150 env LOKI_URL=http://127.0.0.1:9 bash scripts/verify_bag_topic_replay.sh`. The script exited non-zero, but the reported failure was `verify_bag_topic_replay: timed out waiting for Loki at http://127.0.0.1:9`; it does not name missing Loki trace/span log evidence as required by acceptance step 3.",
+      "severity": "blocker"
+    },
+    {
+      "feature_id": "F019",
+      "criterion": "feature_completeness",
+      "evidence": "Ran `timeout 80 env PROMETHEUS_URL=http://127.0.0.1:9 bash scripts/verify_bag_topic_replay.sh`. The script exited non-zero, but the reported failure was `verify_bag_topic_replay: timed out waiting for Prometheus at http://127.0.0.1:9`; it does not name the missing replay metric as required by acceptance step 3.",
+      "severity": "blocker"
+    },
+    {
+      "feature_id": "F030",
+      "criterion": "functionality",
+      "evidence": "Ran `bag_topic_replayer.py --bag <default bag> --topic /status/base_status --limit 1 --no-preserve-timing --otlp-endpoint http://127.0.0.1:9 --exporter-timeout-seconds 1 --manifest /tmp/qa-bad-exporter.json`. It exited rc=0 and wrote a manifest with `replay_status: success`, `message_count: 1`, and `failure_count: 0`; no failure message named the unreachable exporter path.",
+      "severity": "blocker"
+    }
+  ],
+  "minors": [],
+  "criteria_scores": {
+    "feature_completeness": 0.9,
+    "functionality": 0.85,
+    "code_quality": 0.75,
+    "design": 1.0
+  }
+}

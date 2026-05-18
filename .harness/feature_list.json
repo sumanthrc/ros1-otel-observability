@@ -271,8 +271,8 @@
         "Restore the normal Jaeger URL and confirm the check can pass."
       ],
       "passes": true,
-      "attempts": 1,
-      "last_attempt_at": "2026-05-18T13:07:27Z",
+      "attempts": 2,
+      "last_attempt_at": "2026-05-18T17:18:56Z",
       "last_error": null
     },
     {
@@ -287,8 +287,8 @@
         "Restore normal Loki access and confirm the check can pass."
       ],
       "passes": true,
-      "attempts": 1,
-      "last_attempt_at": "2026-05-18T13:15:33Z",
+      "attempts": 2,
+      "last_attempt_at": "2026-05-18T17:32:01Z",
       "last_error": null
     },
     {
@@ -303,8 +303,8 @@
         "Restore normal Prometheus access and confirm the check can pass."
       ],
       "passes": true,
-      "attempts": 1,
-      "last_attempt_at": "2026-05-18T13:22:58Z",
+      "attempts": 2,
+      "last_attempt_at": "2026-05-18T17:48:18Z",
       "last_error": null
     },
     {
@@ -478,7 +478,7 @@
         "Confirm it exits non-zero or records a clear degraded telemetry failure according to the documented behavior.",
         "Confirm the failure message names the unreachable exporter path."
       ],
-      "passes": true,
+      "passes": false,
       "attempts": 1,
       "last_attempt_at": "2026-05-18T15:17:27Z",
       "last_error": null

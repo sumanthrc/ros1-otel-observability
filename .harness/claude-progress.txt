@@ -225,3 +225,23 @@
   git_sha: pending
   notes: Acceptance test creates representative replay and agent artifacts, credentials, caches, logs, and generated catkin outputs, verifies they appear under git status --ignored --short, confirms source/docs/observability/scripts/harness feature paths remain trackable, and checks no credential-looking paths are staged. Added focused ignore rules for local harness halt/state files, caches, logs, env and credential files, and key material while preserving source tracking. Verified RED focused pytest, GREEN focused pytest, pytest -q tests, git status --ignored --short, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T17:05:00Z] [qa_agent] [qa] QA cycle 1 failed: verifier negative-path messages and exporter outage handling did not meet acceptance.
+  files_changed: .harness/qa_report.json, .harness/feature_list.json, .harness/claude-progress.txt
+  git_sha: 84e38a5
+  notes: Criticals: F017, F018, F019, F030. Happy-path init.sh and direct bounded replay produced Jaeger, Loki, Prometheus, Grafana evidence.
+---
+[2026-05-18T17:18:56Z] [coding_agent] [F017] Reported missing Jaeger replay trace evidence from the trace assertion path.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: 0e823c5
+  notes: Acceptance test now runs the documented verifier with JAEGER_URL=http://127.0.0.1:9 and asserts the non-zero failure message names missing Jaeger replay trace evidence; the normal documented verifier command and real scripts/verify_bag_topic_replay.sh pass with the normal backend URLs. Removed the Jaeger readiness preflight so unreachable Jaeger is reported by the replay trace evidence check. Verified RED focused pytest, GREEN focused pytest, full replayer CLI pytest, pytest -q tests, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, ./init.sh --check, and scripts/verify_bag_topic_replay.sh.
+---
+[2026-05-18T17:32:01Z] [coding_agent] [F018] Reported missing Loki trace/span log evidence from the correlated log assertion path.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: b878555
+  notes: Acceptance test now runs the documented verifier with LOKI_URL=http://127.0.0.1:9 and asserts the non-zero failure message names missing Loki trace/span log evidence; the normal documented verifier command and fake Loki happy-path checks pass. Removed the Loki readiness preflight so unreachable Loki is reported by the correlated replay log evidence check. Verified RED focused pytest, GREEN focused Loki pytest, full replayer CLI pytest, pytest -q tests, catkin build --catkin-make-args run_tests from catkin_ws, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
+[2026-05-18T17:48:18Z] [coding_agent] [F019] Reported missing Prometheus replay metrics from the replay metric assertion path.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json, .harness/claude-progress.txt
+  git_sha: 15834de
+  notes: Acceptance test now runs the documented verifier with PROMETHEUS_URL=http://127.0.0.1:9 and asserts the non-zero failure message names missing Prometheus replay metric ros1_otel_rosbag_replay_messages_total; the normal documented verifier command and real scripts/verify_bag_topic_replay.sh pass with normal backend URLs. Removed the Prometheus readiness preflight and made Prometheus query helpers return missing evidence on connection or parse failure so metric-specific assertions own the failure message. Verified RED focused pytest, GREEN focused Prometheus pytest, sourced full replayer CLI pytest, pytest -q tests, catkin build --catkin-make-args run_tests from catkin_ws, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, ./init.sh --check, and scripts/verify_bag_topic_replay.sh.
+---

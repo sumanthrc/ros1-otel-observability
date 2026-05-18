@@ -80,33 +80,57 @@ loki_ready() {
 }
 
 prometheus_count() {
-  curl -fsSG \
+  local payload
+  if ! payload="$(curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_messages_total{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\",status=\"ok\"}" \
-    "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end'
+    "${PROMETHEUS_URL}/api/v1/query" 2>/dev/null)"
+  then
+    echo "__missing__"
+    return 0
+  fi
+  jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end' <<<"${payload}" \
+    || echo "__missing__"
 }
 
 prometheus_failure_count() {
   local topic="$1"
   local instrumented_topic="$2"
-  curl -fsSG \
+  local payload
+  if ! payload="$(curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_failures_total{bag_path=\"${BAG_PATH}\",original_topic=\"${topic}\",instrumented_topic=\"${instrumented_topic}\",failure_type=\"validation\"}" \
-    "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end'
+    "${PROMETHEUS_URL}/api/v1/query" 2>/dev/null)"
+  then
+    echo "__missing__"
+    return 0
+  fi
+  jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end' <<<"${payload}" \
+    || echo "__missing__"
 }
 
 prometheus_duration() {
-  curl -fsSG \
+  local payload
+  if ! payload="$(curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_duration_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
-    "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | max // 0) end'
+    "${PROMETHEUS_URL}/api/v1/query" 2>/dev/null)"
+  then
+    echo "__missing__"
+    return 0
+  fi
+  jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | max // 0) end' <<<"${payload}" \
+    || echo "__missing__"
 }
 
 prometheus_processing_latency() {
-  curl -fsSG \
+  local payload
+  if ! payload="$(curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_processing_latency_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
-    "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | min // -1) end'
+    "${PROMETHEUS_URL}/api/v1/query" 2>/dev/null)"
+  then
+    echo "__missing__"
+    return 0
+  fi
+  jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | min // -1) end' <<<"${payload}" \
+    || echo "__missing__"
 }
 
 grafana_prometheus_count() {
@@ -167,7 +191,6 @@ fi
 source_catkin_setup
 
 wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
-wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
 wait_until "Grafana Replay Dashboard with Prometheus, Loki, and Jaeger replay queries" 60 grafana_replay_dashboard_has_datasource_queries
 
 before_count="$(prometheus_count)"

@@ -557,7 +557,7 @@ class _ReplayVerificationStack:
 
 
 def _run_documented_replay_verifier(
-    root, stack, temp_path, jaeger_url=None, loki_url=None
+    root, stack, temp_path, jaeger_url=None, loki_url=None, prometheus_url=None
 ):
     return _run_documented_replay_verifier_command(
         root,
@@ -566,11 +566,12 @@ def _run_documented_replay_verifier(
         str(root / "scripts/verify_bag_topic_replay.sh"),
         jaeger_url=jaeger_url,
         loki_url=loki_url,
+        prometheus_url=prometheus_url,
     )
 
 
 def _run_documented_replay_verifier_command(
-    root, stack, temp_path, command, jaeger_url=None, loki_url=None
+    root, stack, temp_path, command, jaeger_url=None, loki_url=None, prometheus_url=None
 ):
     bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
 
@@ -652,7 +653,7 @@ setsid() {{ "$@"; }}
     env["BAG_TOPIC"] = "/status/base_status"
     env["REPLAY_LIMIT"] = "10"
     env["JAEGER_URL"] = jaeger_url or stack.url
-    env["PROMETHEUS_URL"] = stack.url
+    env["PROMETHEUS_URL"] = prometheus_url or stack.url
     env["LOKI_URL"] = loki_url or stack.url
     env["GRAFANA_URL"] = stack.url
     env["ROS1_OTEL_ROOT"] = str(root)
@@ -990,6 +991,24 @@ def test_replay_verifier_fails_when_prometheus_replay_metrics_are_missing():
         assert any(
             "ros1_otel_rosbag_replay_messages_total" in query
             for query in stack.prometheus_queries
+        )
+
+
+def test_replay_verifier_names_missing_prometheus_replay_metric_when_prometheus_url_is_unreachable():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, _calls = _run_documented_replay_verifier(
+            root,
+            stack,
+            Path(temp_dir),
+            prometheus_url="http://127.0.0.1:9",
+        )
+
+        assert result.returncode != 0
+        assert (
+            "missing Prometheus replay metric ros1_otel_rosbag_replay_messages_total"
+            in result.stderr
         )
 
 
