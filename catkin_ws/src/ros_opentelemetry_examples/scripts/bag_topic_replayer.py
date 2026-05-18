@@ -52,7 +52,14 @@ def parse_args(argv):
     parser.add_argument(
         "--preserve-timing",
         action="store_true",
-        help="Sleep between messages using original bag timestamp deltas.",
+        default=True,
+        help="Sleep between messages using original bag timestamp deltas. This is the default.",
+    )
+    parser.add_argument(
+        "--no-preserve-timing",
+        dest="preserve_timing",
+        action="store_false",
+        help="Process selected messages without sleeping between original bag timestamp deltas.",
     )
     parser.add_argument(
         "--manifest",
@@ -116,6 +123,8 @@ def main(argv=None) -> int:
     last_stamp = None
     previous_stamp = None
     root_trace_id = ""
+    source_gap_seconds = []
+    sleep_seconds = []
 
     with rosbag.Bag(bag_path) as bag:
         otel.setup_tracer("ros1_otel_bag_replayer")
@@ -139,6 +148,7 @@ def main(argv=None) -> int:
             root_span.set_attribute("instrumented_topic", instrumented_topic)
             root_span.set_attribute("bag_path", bag_path)
             root_span.set_attribute("replay_mode", replay_mode)
+            root_span.set_attribute("replay_timing.preserve_timing", args.preserve_timing)
             root_trace_id = current_trace_id()
             record_replay_failure(
                 bag_path, args.topic, instrumented_topic, "validation", count=0
@@ -155,29 +165,34 @@ def main(argv=None) -> int:
             ):
                 if limit is not None and bag_index >= limit:
                     break
-                if args.preserve_timing and previous_stamp is not None:
-                    sleep_seconds = max(0.0, bag_time_to_float(stamp) - previous_stamp)
-                    time.sleep(sleep_seconds)
-                previous_stamp = bag_time_to_float(stamp)
+                bag_stamp = bag_time_to_float(stamp)
+                if previous_stamp is not None:
+                    source_gap = round(bag_stamp - previous_stamp, 9)
+                    selected_sleep = max(0.0, source_gap) if args.preserve_timing else 0.0
+                    source_gap_seconds.append(source_gap)
+                    sleep_seconds.append(round(selected_sleep, 9))
+                    if selected_sleep:
+                        time.sleep(selected_sleep)
+                previous_stamp = bag_stamp
                 processing_started = time.monotonic()
                 message_type, serialized_payload, message_md5 = raw_message[:3]
                 message_payload_hash = payload_hash(serialized_payload)
                 payload_size_bytes = len(serialized_payload)
                 if first_stamp is None:
-                    first_stamp = bag_time_to_float(stamp)
-                last_stamp = bag_time_to_float(stamp)
+                    first_stamp = bag_stamp
+                last_stamp = bag_stamp
 
                 with tracer.start_as_current_span("bag replay publish message") as span:
                     span.set_attribute("original_topic", args.topic)
                     span.set_attribute("instrumented_topic", instrumented_topic)
                     span.set_attribute("bag_index", bag_index)
-                    span.set_attribute("bag_stamp", bag_time_to_float(stamp))
+                    span.set_attribute("bag_stamp", bag_stamp)
                     span.set_attribute("message_type", message_type)
                     span.set_attribute("message_md5", message_md5)
                     span.set_attribute("payload_hash", message_payload_hash)
                     span.set_attribute("payload_size_bytes", payload_size_bytes)
                     span.set_attribute("message.sequence", bag_index)
-                    span.set_attribute("bag.timestamp", bag_time_to_float(stamp))
+                    span.set_attribute("bag.timestamp", bag_stamp)
                     span.set_attribute("ros.message_type", message_type)
                     emit_replay_log(
                         "Bag topic message processed",
@@ -185,17 +200,17 @@ def main(argv=None) -> int:
                         original_topic=args.topic,
                         instrumented_topic=instrumented_topic,
                         bag_index=bag_index,
-                        bag_stamp=bag_time_to_float(stamp),
+                        bag_stamp=bag_stamp,
                         sequence=bag_index,
-                        bag_timestamp=bag_time_to_float(stamp),
+                        bag_timestamp=bag_stamp,
                         payload_hash=message_payload_hash,
                         payload_size_bytes=payload_size_bytes,
                     )
                     messages.append(
                         {
                             "bag_index": bag_index,
-                            "bag_stamp": bag_time_to_float(stamp),
-                            "bag_timestamp": bag_time_to_float(stamp),
+                            "bag_stamp": bag_stamp,
+                            "bag_timestamp": bag_stamp,
                             "message_type": message_type,
                             "payload_hash": message_payload_hash,
                             "payload_size_bytes": payload_size_bytes,
@@ -247,6 +262,11 @@ def main(argv=None) -> int:
         "original_topic": args.topic,
         "instrumented_topic": instrumented_topic,
         "replay_mode": replay_mode,
+        "replay_timing": {
+            "preserve_timing": args.preserve_timing,
+            "source_gap_seconds": source_gap_seconds,
+            "sleep_seconds": sleep_seconds,
+        },
         "message_count": len(messages),
         "replay_trace_id": root_trace_id,
         "root_trace_id": root_trace_id,

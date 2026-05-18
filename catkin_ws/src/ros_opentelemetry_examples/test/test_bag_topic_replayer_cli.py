@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -1093,6 +1094,160 @@ def force_flush():
             + " /status/base_status "
             "/telemetry_bag/status/base_status ok 4"
         ) in result.stdout
+
+
+def test_bounded_replay_preserves_original_timing_by_default():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+    env["PYTHONUNBUFFERED"] = "1"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "rosbag.py").write_text(
+            """
+class _Stamp:
+    def __init__(self, stamp):
+        self.secs = int(stamp)
+        self.nsecs = int(round((stamp - self.secs) * 1000000000))
+
+class Bag:
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def get_type_and_topic_info(self):
+        return None, {"/status/base_status": object()}
+
+    def read_messages(self, topics=None, raw=False):
+        payloads = [
+            (0.00, b"first"),
+            (0.22, b"second"),
+            (0.36, b"third"),
+        ]
+        for stamp, payload in payloads:
+            yield (
+                "/status/base_status",
+                ("exr_msgs/MobileBaseStatus", payload, "fake-md5"),
+                _Stamp(stamp),
+            )
+""",
+            encoding="utf-8",
+        )
+        (fake_modules / "ros_opentelemetry_py.py").write_text(
+            """
+class _SpanContext:
+    is_valid = False
+
+class _Span:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def set_attribute(self, name, value):
+        pass
+
+    def get_span_context(self):
+        return _SpanContext()
+
+class _Tracer:
+    def start_as_current_span(self, name):
+        return _Span()
+
+def setup_tracer(name):
+    pass
+
+def record_node_heartbeat(name):
+    pass
+
+def get_tracer(name):
+    return _Tracer()
+
+def emit_log(message):
+    pass
+
+def record_bag_topic_message(bag_path, original_topic, instrumented_topic, status):
+    pass
+
+def record_bag_topic_failure(bag_path, original_topic, instrumented_topic, failure_type, count=1):
+    pass
+
+def record_bag_topic_latency(bag_path, original_topic, instrumented_topic, latency_seconds):
+    pass
+
+def record_bag_replay_duration(bag_path, original_topic, instrumented_topic, duration_seconds):
+    pass
+
+def force_flush():
+    pass
+""",
+            encoding="utf-8",
+        )
+        bag = Path(temp_dir) / "timed-base-status.bag"
+        bag.write_bytes(b"fake bag; fake rosbag module supplies records")
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = (
+            str(fake_modules)
+            + os.pathsep
+            + env.get("PYTHONPATH", "")
+        )
+
+        process = subprocess.Popen(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+
+        processed_at = []
+        stdout_lines = []
+        assert process.stdout is not None
+        for line in process.stdout:
+            stdout_lines.append(line)
+            if '"event": "message-replayed"' in line:
+                processed_at.append(time.monotonic())
+        stderr = process.stderr.read() if process.stderr is not None else ""
+        returncode = process.wait(timeout=15)
+
+        assert returncode == 0, stderr + "".join(stdout_lines)
+        assert len(processed_at) == 3
+        wall_gaps = [
+            processed_at[index] - processed_at[index - 1]
+            for index in range(1, len(processed_at))
+        ]
+        assert wall_gaps[0] >= 0.18
+        assert wall_gaps[1] >= 0.10
+
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        assert replay_manifest["replay_timing"] == {
+            "preserve_timing": True,
+            "source_gap_seconds": [0.22, 0.14],
+            "sleep_seconds": [0.22, 0.14],
+        }
 
 
 def test_bounded_replay_manifest_ties_trace_to_processed_messages():
