@@ -314,6 +314,91 @@ def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():
         assert check_result.returncode == 0, check_result.stderr + check_result.stdout
 
 
+def test_bag_manifest_checker_cross_checks_replay_manifest_against_source_rosbag():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    checker = root / "scripts/check_bag_manifest.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+
+        replay_result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--topic",
+                "/status/base_status",
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert replay_result.returncode == 0, replay_result.stderr + replay_result.stdout
+        assert replay_result.stdout.strip().splitlines()[-1] == str(manifest)
+
+        check_result = subprocess.run(
+            [sys.executable, str(checker), str(manifest)],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+        assert check_result.returncode == 0, check_result.stderr + check_result.stdout
+
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        tamper_cases = {
+            "message_count": lambda tampered: tampered.update({"message_count": 2}),
+            "sequence": lambda tampered: tampered["messages"][1].update({"sequence": 99}),
+            "bag_timestamp": lambda tampered: tampered["messages"][1].update(
+                {"bag_timestamp": tampered["messages"][1]["bag_timestamp"] + 1.0}
+            ),
+            "message_type": lambda tampered: tampered["messages"][1].update(
+                {"message_type": "tampered_msgs/Status"}
+            ),
+            "payload_hash": lambda tampered: tampered["messages"][1].update(
+                {"payload_hash": "0" * 64}
+            ),
+        }
+
+        for field_name, tamper in tamper_cases.items():
+            tampered_manifest = json.loads(json.dumps(replay_manifest))
+            tamper(tampered_manifest)
+            tampered_path = Path(temp_dir) / f"tampered-{field_name}.json"
+            with tampered_path.open("w", encoding="utf-8") as manifest_file:
+                json.dump(tampered_manifest, manifest_file)
+
+            tampered_result = subprocess.run(
+                [sys.executable, str(checker), str(tampered_path)],
+                cwd=str(root),
+                env=env,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=15,
+            )
+
+            assert tampered_result.returncode != 0, field_name
+
+
 def test_bag_topic_replayer_validates_bag_path_before_telemetry_output():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"

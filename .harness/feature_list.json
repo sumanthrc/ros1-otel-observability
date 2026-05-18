@@ -222,9 +222,9 @@
         "Confirm it contains the bag path, base status topic, replay trace ID, message count, and message list.",
         "Confirm each message entry includes sequence, bag timestamp, message type, and payload hash."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:46:55Z",
       "last_error": null
     },
     {
@@ -238,9 +238,9 @@
         "Confirm it verifies message count, sequence, bag timestamp, message type, and payload hash.",
         "Confirm the checker exits non-zero when the manifest is tampered with."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:50:59Z",
       "last_error": null
     },
     {

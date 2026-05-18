@@ -90,3 +90,13 @@
   git_sha: pending
   notes: Acceptance test runs the default bag with --limit 3, queries ros1_otel_rosbag_replay_processing_latency_seconds, confirms bag_path, original_topic, and instrumented_topic labels, and confirms the observed processing latency is non-negative. The verification script now checks the focused processing latency metric after the successful bounded replay. Verified focused F013 pytest, full replayer acceptance file, telemetry helper tests, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T12:46:55Z] [coding_agent] [F014] Added replay manifest trace/message correlation fields.
+  files_changed: catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: f256414
+  notes: Acceptance test runs a bounded replay, opens the printed manifest path, and confirms bag path, Base Status Topic, Replay Trace ID, message count, and per-message sequence, bag timestamp, message type, and payload hash. Manifest preserves existing root_trace_id/bag_index/bag_stamp keys while adding replay_trace_id/base_status_topic and message aliases. Verified focused F014 pytest, full replayer acceptance file, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
+[2026-05-18T12:50:59Z] [coding_agent] [F015] Cross-checked replay manifests against the source rosbag.
+  files_changed: scripts/check_bag_manifest.py, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test runs a bounded replay, captures the printed manifest path, invokes scripts/check_bag_manifest.py, and confirms tampering message_count, sequence, bag_timestamp, message_type, or payload_hash exits non-zero. Checker now validates manifest message list length, sequence, bag_stamp, bag_timestamp, message_type, and payload_hash against raw rosbag records. Verified focused F015 pytest, full replayer acceptance file, catkin build --catkin-make-args run_tests, catkin_test_results build, and ./init.sh --check.
+---
