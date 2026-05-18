@@ -147,6 +147,11 @@
 ---
 [2026-05-18T14:17:39Z] [coding_agent] [F025] Made the OpenTelemetry Collector config accept replay OTLP signals and parse JSON replay logs.
   files_changed: observability/otel-collector.yaml, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
-  git_sha: c244e02
+  git_sha: 5a33402
   notes: Acceptance test parses the shipped collector config as the public boundary, confirms OTLP gRPC/HTTP ingress for replay traces, metrics, and logs, verifies filelog ingestion for .ros replay logs includes a JSON parser, and confirms collector pipelines route traces to Jaeger, metrics to Prometheus, and logs to Loki. The collector filelog receiver now parses JSON replay stdout lines before the existing ROS log fallback parsing. Verified RED/GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
+[2026-05-18T14:28:36Z] [coding_agent] [F026] Documented the replay verification loop as one README command.
+  files_changed: README.md, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test reads the README Replay Verification section, extracts the single documented scripts/verify_bag_topic_replay.sh command, runs it through the deterministic fake Jaeger/Loki/Prometheus/Grafana stack, and confirms the bounded replay uses the default Base Status Topic limit and queries all required replay evidence paths. Verified RED failure on missing README command, GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---

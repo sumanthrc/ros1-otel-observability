@@ -414,9 +414,9 @@
         "Run the command in the ROS 1 Noetic container workspace.",
         "Confirm it performs the bounded replay and backend checks described by the spec."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T14:29:21Z",
       "last_error": null
     },
     {

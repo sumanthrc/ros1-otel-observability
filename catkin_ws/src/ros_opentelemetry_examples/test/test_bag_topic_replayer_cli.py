@@ -472,6 +472,15 @@ class _ReplayVerificationStack:
 
 
 def _run_documented_replay_verifier(root, stack, temp_path):
+    return _run_documented_replay_verifier_command(
+        root,
+        stack,
+        temp_path,
+        str(root / "scripts/verify_bag_topic_replay.sh"),
+    )
+
+
+def _run_documented_replay_verifier_command(root, stack, temp_path, command):
     bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
 
     bin_dir = temp_path / "bin"
@@ -505,9 +514,9 @@ exit 1
 """,
         encoding="utf-8",
     )
-    for command in bin_dir.iterdir():
-        command.chmod(0o755)
-        (fake_catkin_ws / "devel/bin" / command.name).symlink_to(command)
+    for shim in bin_dir.iterdir():
+        shim.chmod(0o755)
+        (fake_catkin_ws / "devel/bin" / shim.name).symlink_to(shim)
     bash_env = temp_path / "bash-env.sh"
     bash_env.write_text(
         f"""catkin() {{ return 0; }}
@@ -556,15 +565,73 @@ setsid() {{ "$@"; }}
     )
 
     result = subprocess.run(
-        [str(root / "scripts/verify_bag_topic_replay.sh")],
+        command,
         cwd=str(root),
         env=env,
         text=True,
+        shell=True,
+        executable="/bin/bash",
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         timeout=45,
     )
     return result, calls
+
+
+def _documented_replay_verification_command(root):
+    readme = root / "README.md"
+    lines = readme.read_text(encoding="utf-8").splitlines()
+    in_section = False
+    in_fence = False
+    commands = []
+    current = []
+
+    for line in lines:
+        if line.startswith("## "):
+            in_section = line.strip() == "## Replay Verification"
+            in_fence = False
+            current = []
+            continue
+        if not in_section:
+            continue
+        if line.startswith("```"):
+            if not in_fence:
+                in_fence = line.strip() == "```bash"
+                current = []
+                continue
+            command = "\n".join(current).strip()
+            if "scripts/verify_bag_topic_replay.sh" in command:
+                commands.append(command)
+            in_fence = False
+            current = []
+            continue
+        if in_fence:
+            current.append(line)
+
+    assert commands, "README.md must document one replay verification command"
+    assert len(commands) == 1, commands
+    return commands[0]
+
+
+def test_readme_documents_one_command_for_replay_verification_loop():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        command = _documented_replay_verification_command(root)
+        result, calls = _run_documented_replay_verifier_command(
+            root, stack, Path(temp_dir), command
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "Bag topic replay verified" in result.stdout
+        assert "--limit 10" in calls.read_text(encoding="utf-8")
+        assert any(
+            "ros1_otel_rosbag_replay_messages_total" in query
+            for query in stack.prometheus_queries
+        )
+        assert stack.loki_queries
+        assert stack.jaeger_queries
+        assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
 
 
 def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():

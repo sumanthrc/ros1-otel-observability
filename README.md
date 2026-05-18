@@ -83,6 +83,16 @@ python3 .harness/harness.py --resume
 
 The first phase is `initializer`; there is no interactive grill phase inside this loop.
 
+## Replay Verification
+
+From inside the ROS 1 Noetic agent container workspace, run the replay verification loop with one command:
+
+```bash
+scripts/verify_bag_topic_replay.sh
+```
+
+The command runs a bounded Verification Replay of 10 messages from the default Base Status Topic, validates the Replay Manifest against the source rosbag, fails if the configured Base Status Topic is missing, and checks replay evidence in Jaeger, Loki, Prometheus, and the Grafana replay dashboard datasource paths.
+
 ## Developer Checks
 
 From the host, run the complete developer check inside the agent container:
