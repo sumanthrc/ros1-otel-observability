@@ -27,6 +27,45 @@ def _workspace_root() -> Path:
     raise AssertionError("workspace root not found")
 
 
+def test_collector_accepts_and_routes_replay_otlp_signals_and_json_logs():
+    import yaml
+
+    root = _workspace_root()
+    collector_config = root / "observability/otel-collector.yaml"
+
+    with collector_config.open(encoding="utf-8") as config_file:
+        config = yaml.safe_load(config_file)
+
+    otlp_protocols = config["receivers"]["otlp"]["protocols"]
+    assert otlp_protocols["grpc"]["endpoint"] == "0.0.0.0:4317"
+    assert otlp_protocols["http"]["endpoint"] == "0.0.0.0:4318"
+
+    replay_log_receiver = config["receivers"]["filelog/ros"]
+    assert "/workspace/ros1-otel/.ros/log/**/*.log" in replay_log_receiver["include"]
+    json_log_parser = next(
+        (
+            operator
+            for operator in replay_log_receiver["operators"]
+            if operator["type"] == "json_parser"
+        ),
+        None,
+    )
+    assert json_log_parser is not None
+    assert json_log_parser["parse_from"] == "body"
+
+    pipelines = config["service"]["pipelines"]
+    assert pipelines["traces"]["receivers"] == ["otlp"]
+    assert "otlp/jaeger" in pipelines["traces"]["exporters"]
+    assert pipelines["metrics"]["receivers"] == ["otlp"]
+    assert "prometheus" in pipelines["metrics"]["exporters"]
+    assert set(pipelines["logs"]["receivers"]) == {"otlp", "filelog/ros"}
+    assert "otlphttp/loki" in pipelines["logs"]["exporters"]
+
+    assert config["exporters"]["otlp/jaeger"]["endpoint"] == "jaeger:4317"
+    assert config["exporters"]["prometheus"]["endpoint"] == "0.0.0.0:9464"
+    assert config["exporters"]["otlphttp/loki"]["endpoint"] == "http://loki:3100/otlp"
+
+
 class _JaegerLikeOtlpEndpoint:
     def __init__(self):
         self._spans = []

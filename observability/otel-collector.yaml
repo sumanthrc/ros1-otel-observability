@@ -11,6 +11,9 @@ receivers:
       - /workspace/ros1-otel/.ros/log/**/*.log
     start_at: beginning
     operators:
+      - type: json_parser
+        if: 'body matches "^\\{"'
+        parse_from: body
       - type: regex_parser
         parse_from: body
         regex: '^(?P<ros_log_body>.*)$'

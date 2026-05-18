@@ -382,9 +382,9 @@
         "Confirm fields include event name, trace ID, span ID, topic, sequence, and bag timestamp where applicable.",
         "Confirm the logs avoid raw full message payloads."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T14:07:30Z",
       "last_error": null
     },
     {
@@ -398,9 +398,9 @@
         "Confirm collector log ingestion captures JSON replay logs.",
         "Confirm collector routes replay signals to Jaeger, Prometheus, and Loki."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T14:17:39Z",
       "last_error": null
     },
     {
