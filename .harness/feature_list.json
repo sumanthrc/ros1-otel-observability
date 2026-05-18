@@ -622,9 +622,9 @@
         "Confirm metric names identify rosbag replay message count, failure count, duration, and latency.",
         "Confirm legacy service, generic topic, and action metric names are not required for replay verification."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T16:49:09Z",
       "last_error": null
     },
     {

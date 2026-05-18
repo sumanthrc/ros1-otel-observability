@@ -486,36 +486,27 @@ class _ReplayVerificationStack:
         }
 
     def _prometheus_payload(self, query):
+        def empty_result():
+            return {
+                "status": "success",
+                "data": {
+                    "resultType": "vector",
+                    "result": [],
+                },
+            }
+
         value = "0"
         if "rosbag_replay_messages" in query:
             if not self.prometheus_replay_metrics_available:
-                return {
-                    "status": "success",
-                    "data": {
-                        "resultType": "vector",
-                        "result": [],
-                    },
-                }
+                return empty_result()
             value = "10"
         elif "rosbag_replay_duration" in query:
             if not self.prometheus_replay_metrics_available:
-                return {
-                    "status": "success",
-                    "data": {
-                        "resultType": "vector",
-                        "result": [],
-                    },
-                }
+                return empty_result()
             value = "1.5"
         elif "rosbag_replay_processing_latency" in query:
             if not self.prometheus_replay_metrics_available:
-                return {
-                    "status": "success",
-                    "data": {
-                        "resultType": "vector",
-                        "result": [],
-                    },
-                }
+                return empty_result()
             value = "0.01"
         elif "rosbag_replay_failures" in query and "/status/not_base_status" in query:
             self._missing_failure_queries += 1
@@ -533,6 +524,8 @@ class _ReplayVerificationStack:
                         "result": [],
                     },
                 }
+        else:
+            return empty_result()
 
         return {
             "status": "success",
@@ -554,6 +547,13 @@ class _ReplayVerificationStack:
             for index in range(message_count + 1)
         ]
         return {"data": [{"traceID": trace_id, "spans": spans}]}
+
+    def prometheus_query(self, query):
+        encoded_query = request.quote(query)
+        with request.urlopen(
+            f"{self.url}/api/v1/query?query={encoded_query}", timeout=5
+        ) as response:
+            return json.loads(response.read().decode("utf-8"))
 
 
 def _run_documented_replay_verifier(root, stack, temp_path):
@@ -841,6 +841,40 @@ def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
             stack.grafana_proxy_paths
         )
         assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
+
+
+def test_replay_verifier_requires_only_focused_rosbag_replay_metric_names():
+    root = _workspace_root()
+
+    focused_replay_metrics = {
+        "ros1_otel_rosbag_replay_messages_total",
+        "ros1_otel_rosbag_replay_failures_total",
+        "ros1_otel_rosbag_replay_duration_seconds",
+        "ros1_otel_rosbag_replay_processing_latency_seconds",
+    }
+    obsolete_metric_names = {
+        "ros1_otel_ros_service_requests_total",
+        "ros1_otel_ros_service_latency_seconds",
+        "ros1_otel_ros_topic_messages_total",
+        "ros1_otel_ros_topic_latency_seconds",
+        "ros1_otel_ros_action_goals_total",
+        "ros1_otel_ros_action_latency_seconds",
+        "ros1_otel_ros_action_status",
+    }
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, _calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        queried_metric_names = {
+            query.split("{", 1)[0] for query in stack.prometheus_queries
+        }
+        assert focused_replay_metrics <= queried_metric_names
+        assert obsolete_metric_names.isdisjoint(queried_metric_names)
+
+        for metric_name in obsolete_metric_names:
+            response = stack.prometheus_query(metric_name)
+            assert response["data"]["result"] == []
 
 
 def test_replay_verifier_does_not_start_legacy_topic_or_action_demo_nodes():
