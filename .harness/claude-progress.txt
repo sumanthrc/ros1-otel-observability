@@ -152,6 +152,11 @@
 ---
 [2026-05-18T14:28:36Z] [coding_agent] [F026] Documented the replay verification loop as one README command.
   files_changed: README.md, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
-  git_sha: pending
+  git_sha: aeec0bd
   notes: Acceptance test reads the README Replay Verification section, extracts the single documented scripts/verify_bag_topic_replay.sh command, runs it through the deterministic fake Jaeger/Loki/Prometheus/Grafana stack, and confirms the bounded replay uses the default Base Status Topic limit and queries all required replay evidence paths. Verified RED failure on missing README command, GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
+[2026-05-18T14:34:58Z] [coding_agent] [F027] Kept init.sh --check as a fast startup smoke check.
+  files_changed: init.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test invokes ./init.sh --check from the repo root, confirms it exits 0 under the 10 second timeout, verifies a synthetic workspace --check does not run heavier scripts, and confirms plain ./init.sh delegates to scripts/verify_bag_topic_replay.sh instead of scripts/dev_check.sh. Verified RED failure on dev_check delegation, GREEN focused pytest, catkin build --catkin-make-args run_tests, sourced catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---

@@ -27,6 +27,73 @@ def _workspace_root() -> Path:
     raise AssertionError("workspace root not found")
 
 
+def test_init_check_is_fast_smoke_check_and_init_delegates_replay_verification():
+    root = _workspace_root()
+
+    start = time.monotonic()
+    check_result = subprocess.run(
+        [str(root / "init.sh"), "--check"],
+        cwd=str(root),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=10,
+    )
+    elapsed = time.monotonic() - start
+
+    assert check_result.returncode == 0, check_result.stderr + check_result.stdout
+    assert elapsed < 10.0
+    assert "workspace structure OK" in check_result.stdout
+
+    scratch_dir = root / ".ros"
+    scratch_dir.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=str(scratch_dir)) as temp_dir:
+        temp_root = Path(temp_dir)
+        (temp_root / ".harness").mkdir()
+        (temp_root / "catkin_ws/src").mkdir(parents=True)
+        (temp_root / "tests").mkdir()
+        (temp_root / "scripts").mkdir()
+        call_log = temp_root / "calls.log"
+        init_copy = temp_root / "init.sh"
+        init_copy.write_text((root / "init.sh").read_text(encoding="utf-8"), encoding="utf-8")
+        init_copy.chmod(0o755)
+        (temp_root / "scripts/dev_check.sh").write_text(
+            f"#!/usr/bin/env bash\necho dev_check_called >> {call_log}\nexit 23\n",
+            encoding="utf-8",
+        )
+        (temp_root / "scripts/dev_check.sh").chmod(0o755)
+        (temp_root / "scripts/verify_bag_topic_replay.sh").write_text(
+            f"#!/usr/bin/env bash\necho replay_verifier_called >> {call_log}\n",
+            encoding="utf-8",
+        )
+        (temp_root / "scripts/verify_bag_topic_replay.sh").chmod(0o755)
+
+        smoke_result = subprocess.run(
+            ["bash", str(init_copy), "--check"],
+            cwd=str(temp_root),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+        assert smoke_result.returncode == 0, smoke_result.stderr + smoke_result.stdout
+        assert not call_log.exists()
+
+        full_result = subprocess.run(
+            ["bash", str(init_copy)],
+            cwd=str(temp_root),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+        )
+        calls = call_log.read_text(encoding="utf-8")
+
+        assert full_result.returncode == 0, full_result.stderr + full_result.stdout
+        assert "replay_verifier_called" in calls
+        assert "dev_check_called" not in calls
+
+
 def test_collector_accepts_and_routes_replay_otlp_signals_and_json_logs():
     import yaml
 

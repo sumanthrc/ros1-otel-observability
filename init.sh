@@ -7,7 +7,7 @@ usage() {
   cat <<'EOF'
 Usage:
   ./init.sh --check   Fast workspace health check
-  ./init.sh           Run the full ROS 1 telemetry verification loop
+  ./init.sh           Run the rosbag replay telemetry verification loop
 EOF
 }
 
@@ -15,7 +15,7 @@ check_workspace() {
   test -d "${ROOT_DIR}/.harness"
   test -d "${ROOT_DIR}/catkin_ws/src"
   test -d "${ROOT_DIR}/tests"
-  test -x "${ROOT_DIR}/scripts/dev_check.sh"
+  test -x "${ROOT_DIR}/scripts/verify_bag_topic_replay.sh"
 
   if [ -f /opt/ros/noetic/setup.bash ]; then
     set +u
@@ -35,7 +35,7 @@ case "${1:-}" in
     usage
     ;;
   "")
-    exec "${ROOT_DIR}/scripts/dev_check.sh"
+    exec "${ROOT_DIR}/scripts/verify_bag_topic_replay.sh"
     ;;
   *)
     usage >&2

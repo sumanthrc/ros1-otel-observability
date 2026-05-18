@@ -430,9 +430,9 @@
         "Confirm it checks workspace prerequisites without running a full telemetry replay.",
         "Confirm `./init.sh` delegates heavier verification to the runtime verification script."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T14:34:58Z",
       "last_error": null
     },
     {
