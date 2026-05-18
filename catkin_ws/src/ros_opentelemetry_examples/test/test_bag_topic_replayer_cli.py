@@ -556,18 +556,21 @@ class _ReplayVerificationStack:
             return json.loads(response.read().decode("utf-8"))
 
 
-def _run_documented_replay_verifier(root, stack, temp_path, jaeger_url=None):
+def _run_documented_replay_verifier(
+    root, stack, temp_path, jaeger_url=None, loki_url=None
+):
     return _run_documented_replay_verifier_command(
         root,
         stack,
         temp_path,
         str(root / "scripts/verify_bag_topic_replay.sh"),
         jaeger_url=jaeger_url,
+        loki_url=loki_url,
     )
 
 
 def _run_documented_replay_verifier_command(
-    root, stack, temp_path, command, jaeger_url=None
+    root, stack, temp_path, command, jaeger_url=None, loki_url=None
 ):
     bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
 
@@ -650,7 +653,7 @@ setsid() {{ "$@"; }}
     env["REPLAY_LIMIT"] = "10"
     env["JAEGER_URL"] = jaeger_url or stack.url
     env["PROMETHEUS_URL"] = stack.url
-    env["LOKI_URL"] = stack.url
+    env["LOKI_URL"] = loki_url or stack.url
     env["GRAFANA_URL"] = stack.url
     env["ROS1_OTEL_ROOT"] = str(root)
     env["OTEL_SDK_DISABLED"] = "true"
@@ -954,6 +957,21 @@ def test_replay_verifier_fails_when_loki_correlated_log_evidence_is_missing():
         assert result.returncode != 0
         assert "missing Loki trace/span log evidence" in result.stderr
         assert stack.loki_queries
+
+
+def test_replay_verifier_names_missing_loki_trace_span_log_evidence_when_loki_url_is_unreachable():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, _calls = _run_documented_replay_verifier(
+            root,
+            stack,
+            Path(temp_dir),
+            loki_url="http://127.0.0.1:9",
+        )
+
+        assert result.returncode != 0
+        assert "missing Loki trace/span log evidence" in result.stderr
 
 
 def test_replay_verifier_fails_when_prometheus_replay_metrics_are_missing():

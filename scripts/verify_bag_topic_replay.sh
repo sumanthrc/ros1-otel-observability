@@ -168,7 +168,6 @@ source_catkin_setup
 
 wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
 wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
-wait_until "Loki at ${LOKI_URL}" 120 loki_ready
 wait_until "Grafana Replay Dashboard with Prometheus, Loki, and Jaeger replay queries" 60 grafana_replay_dashboard_has_datasource_queries
 
 before_count="$(prometheus_count)"
