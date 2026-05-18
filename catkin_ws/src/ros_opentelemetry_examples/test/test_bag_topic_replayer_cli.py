@@ -635,7 +635,9 @@ def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():
         )
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert result.stdout.strip().splitlines()[-1] == str(manifest)
+        manifest_log = json.loads(result.stdout.strip().splitlines()[-1])
+        assert manifest_log["event"] == "replay-manifest-written"
+        assert manifest_log["manifest_path"] == str(manifest)
 
         with manifest.open(encoding="utf-8") as manifest_file:
             replay_manifest = json.load(manifest_file)
@@ -813,7 +815,9 @@ def test_bag_manifest_checker_cross_checks_replay_manifest_against_source_rosbag
         )
 
         assert replay_result.returncode == 0, replay_result.stderr + replay_result.stdout
-        assert replay_result.stdout.strip().splitlines()[-1] == str(manifest)
+        manifest_log = json.loads(replay_result.stdout.strip().splitlines()[-1])
+        assert manifest_log["event"] == "replay-manifest-written"
+        assert manifest_log["manifest_path"] == str(manifest)
 
         check_result = subprocess.run(
             [sys.executable, str(checker), str(manifest)],
@@ -1414,7 +1418,9 @@ def test_bounded_replay_manifest_ties_trace_to_processed_messages():
         )
 
         assert result.returncode == 0, result.stderr + result.stdout
-        assert result.stdout.strip().splitlines()[-1] == str(manifest)
+        manifest_log = json.loads(result.stdout.strip().splitlines()[-1])
+        assert manifest_log["event"] == "replay-manifest-written"
+        assert manifest_log["manifest_path"] == str(manifest)
 
         with manifest.open(encoding="utf-8") as manifest_file:
             replay_manifest = json.load(manifest_file)
@@ -1947,6 +1953,124 @@ def test_bounded_replay_emits_correlated_loki_logs_for_each_message():
             and len(line["span_id"]) == 16
             for line in message_logs
         )
+
+
+def test_bounded_replay_stdout_is_json_log_stream_without_raw_payloads():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            "/opt/ros/noetic/lib/python3/dist-packages",
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "rosbag.py").write_text(
+            """
+class _Stamp:
+    def __init__(self, stamp):
+        self.secs = int(stamp)
+        self.nsecs = int(round((stamp - self.secs) * 1000000000))
+
+class Bag:
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def get_type_and_topic_info(self):
+        return None, {"/status/base_status": object()}
+
+    def read_messages(self, topics=None, raw=False):
+        yield (
+            "/status/base_status",
+            ("exr_msgs/MobileBaseStatus", b"first-raw-payload", "fake-md5"),
+            _Stamp(10.25),
+        )
+        yield (
+            "/status/base_status",
+            ("exr_msgs/MobileBaseStatus", b"second-raw-payload", "fake-md5"),
+            _Stamp(10.75),
+        )
+""",
+            encoding="utf-8",
+        )
+        bag = Path(temp_dir) / "stdout-json.bag"
+        bag.write_bytes(b"fake bag; rosbag module supplies messages")
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = os.pathsep.join([str(fake_modules), env["PYTHONPATH"]])
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "2",
+                "--no-preserve-timing",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        stdout_logs = [
+            json.loads(line) for line in result.stdout.strip().splitlines()
+        ]
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        assert stdout_logs
+        assert all("event" in line for line in stdout_logs)
+        message_logs = [
+            line for line in stdout_logs if line["event"] == "message-replayed"
+        ]
+        assert len(message_logs) == replay_manifest["message_count"] == 2
+        for sequence, line in enumerate(message_logs):
+            assert line["trace_id"] == replay_manifest["root_trace_id"]
+            assert len(line["span_id"]) == 16
+            assert line["original_topic"] == "/status/base_status"
+            assert line["sequence"] == sequence
+            assert (
+                line["bag_timestamp"]
+                == replay_manifest["messages"][sequence]["bag_timestamp"]
+            )
+
+        exported_stdout = "\n".join(
+            _json_leaf_strings({"stdout_logs": stdout_logs})
+        )
+        for forbidden_name in (
+            "serialized_payload",
+            "raw_payload",
+            "payload_bytes",
+            "payload_dump",
+            "first-raw-payload",
+            "second-raw-payload",
+        ):
+            assert forbidden_name not in exported_stdout
 
 
 def test_bounded_replay_attaches_optional_safe_scalar_base_status_fields():

@@ -397,12 +397,19 @@ def main(argv=None) -> int:
     with open(manifest_path, "w", encoding="utf-8") as manifest_file:
         json.dump(manifest, manifest_file, indent=2, sort_keys=True)
         manifest_file.write("\n")
-    emit_replay_log("Bag replay manifest written", manifest_path=manifest_path)
+    emit_replay_log(
+        "Bag replay manifest written",
+        event="replay-manifest-written",
+        original_topic=args.topic,
+        instrumented_topic=instrumented_topic,
+        manifest_path=manifest_path,
+        message_count=len(messages),
+        replay_trace_id=root_trace_id,
+    )
     try:
         otel.force_flush()
     except Exception:
         pass
-    print(manifest_path)
     return 0
 
 

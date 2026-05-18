@@ -220,14 +220,17 @@ setsid rosrun ros_opentelemetry_examples bag_topic_subscriber \
 PIDS+=("$!")
 wait_until "bag telemetry topic" 30 topic_available "${INSTRUMENTED_TOPIC}"
 
+rosrun ros_opentelemetry_examples bag_topic_replayer.py \
+  --bag "${BAG_PATH}" \
+  --topic "${BAG_TOPIC}" \
+  --limit "${REPLAY_LIMIT}" \
+  --manifest "${ROOT_DIR}/.ros/bag-replay-status_base_status-latest.json" \
+  >"${ROOT_DIR}/.ros/bag_topic_replayer.log" 2>&1
+
 manifest_output="$(
-  rosrun ros_opentelemetry_examples bag_topic_replayer.py \
-    --bag "${BAG_PATH}" \
-    --topic "${BAG_TOPIC}" \
-    --limit "${REPLAY_LIMIT}" \
-    --manifest "${ROOT_DIR}/.ros/bag-replay-status_base_status-latest.json" \
-    >"${ROOT_DIR}/.ros/bag_topic_replayer.log" 2>&1
-  tail -n 1 "${ROOT_DIR}/.ros/bag_topic_replayer.log"
+  jq -r 'select(.event == "replay-manifest-written") | .manifest_path' \
+    "${ROOT_DIR}/.ros/bag_topic_replayer.log" \
+    | tail -n 1
 )"
 
 [ -f "${manifest_output}" ] || fail "manifest was not written: ${manifest_output}"
