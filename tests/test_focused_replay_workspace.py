@@ -87,3 +87,105 @@ def test_focused_replay_workspace_has_no_unused_trace_metadata_interfaces():
     assert "bag_topic_replayer.py" in replay_verifier
     assert "trace_id" in replay_verifier
     assert "span" in replay_verifier
+
+
+def test_git_ignores_local_replay_agent_outputs_without_hiding_source_paths():
+    root = _workspace_root()
+
+    ignored_paths = [
+        Path(".ros/f040-replay.log"),
+        Path(".ros/log/f040-node.log"),
+        Path(".codex/auth.json"),
+        Path(".codex/log/f040-codex.log"),
+        Path(".home/.bash_history"),
+        Path(".harness/runs/f040/output.log"),
+        Path(".harness/HALT.local"),
+        Path(".harness/local_state.json"),
+        Path(".harness/state/runtime.json"),
+        Path("catkin_ws/build/f040/generated.o"),
+        Path("catkin_ws/devel/f040/setup.sh"),
+        Path("catkin_ws/install/f040/manifest.txt"),
+        Path("catkin_ws/logs/f040/build.log"),
+        Path("catkin_ws/.catkin_tools/f040.yaml"),
+        Path("catkin_ws/src/ros_opentelemetry_examples/msg_gen/generated.py"),
+        Path("catkin_ws/src/ros_opentelemetry_examples/srv_gen/generated.py"),
+        Path("catkin_ws/src/ros_opentelemetry_examples/action_gen/generated.py"),
+        Path("catkin_ws/src/ros_opentelemetry_examples/cmake-build-debug/cache.txt"),
+        Path("tests/__pycache__/f040.pyc"),
+        Path(".pytest_cache/v/cache/nodeids"),
+        Path(".mypy_cache/f040/meta.json"),
+        Path(".cache/f040/tool.json"),
+        Path("logs/f040.log"),
+        Path("tmp/f040.tmp"),
+        Path(".env"),
+        Path(".env.local"),
+        Path("credentials.json"),
+        Path("openai_api_key.txt"),
+        Path("secret.pem"),
+    ]
+    trackable_paths = [
+        Path("catkin_ws/src/ros_opentelemetry_examples/scripts/f040_replay.py"),
+        Path("docs/f040.md"),
+        Path("observability/f040.yml"),
+        Path("scripts/f040_check.sh"),
+        Path(".harness/feature_list.json"),
+        Path("tests/f040_test.py"),
+    ]
+
+    created_files = []
+    try:
+        for relative_path in ignored_paths:
+            path = root / relative_path
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_text("f040 local artifact\n", encoding="utf-8")
+                created_files.append(path)
+
+        status_result = subprocess.run(
+            ["git", "status", "--ignored", "--short"],
+            cwd=str(root),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=True,
+        )
+        ignored_status = {
+            line[3:] for line in status_result.stdout.splitlines() if line.startswith("!! ")
+        }
+        for relative_path in ignored_paths:
+            path = str(relative_path)
+            assert any(
+                ignored == path or path.startswith(ignored.rstrip("/") + "/")
+                for ignored in ignored_status
+            ), f"{relative_path} should appear as ignored in git status"
+
+        for relative_path in trackable_paths:
+            check_result = subprocess.run(
+                ["git", "check-ignore", "--quiet", str(relative_path)],
+                cwd=str(root),
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=10,
+            )
+            assert check_result.returncode == 1, f"{relative_path} should remain trackable"
+
+        staged_result = subprocess.run(
+            ["git", "diff", "--cached", "--name-only"],
+            cwd=str(root),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=10,
+            check=True,
+        )
+        staged_credentials = [
+            path
+            for path in staged_result.stdout.splitlines()
+            if any(secret in path.lower() for secret in ("credential", "secret", "auth", "api_key"))
+        ]
+        assert staged_credentials == []
+    finally:
+        for path in reversed(created_files):
+            path.unlink(missing_ok=True)

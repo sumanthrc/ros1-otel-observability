@@ -638,9 +638,9 @@
         "Confirm source files, docs, observability config, scripts, and harness feature files remain trackable.",
         "Confirm no credentials are staged for commit."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T16:55:59Z",
       "last_error": null
     }
   ]
