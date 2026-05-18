@@ -136,12 +136,13 @@ def trace_prefix() -> str:
     )
 
 
-def emit_log(message: str, severity_text: str = "INFO") -> None:
+def emit_log(message, severity_text: str = "INFO") -> None:
     span_context = trace.get_current_span().get_span_context()
+    body = message if isinstance(message, str) else json.dumps(message, sort_keys=True)
     log_record = {
         "timeUnixNano": str(time.time_ns()),
         "severityText": severity_text,
-        "body": {"stringValue": message},
+        "body": {"stringValue": body},
     }
     if span_context.is_valid:
         log_record["traceId"] = format_trace_id(span_context.trace_id)

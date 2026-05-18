@@ -62,9 +62,9 @@
         "Confirm the error says the configured topic is missing.",
         "Confirm telemetry is not emitted for the misspelled topic."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T11:55:45Z",
       "last_error": null
     },
     {
@@ -78,9 +78,9 @@
         "Confirm Jaeger contains one child span per processed message.",
         "Confirm Prometheus message metrics reflect the same bounded count."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T11:59:33Z",
       "last_error": null
     },
     {
@@ -94,9 +94,9 @@
         "Confirm one replay-level root span exists.",
         "Confirm each replayed base status message has a child span under the same trace."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:04:25Z",
       "last_error": null
     },
     {
@@ -110,9 +110,9 @@
         "Confirm the span includes message sequence and bag timestamp attributes.",
         "Confirm the span includes ROS message type and processing latency attributes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:07:59Z",
       "last_error": null
     },
     {
@@ -126,9 +126,9 @@
         "Confirm replay-start and replay-complete log events are present.",
         "Confirm each message log contains the trace ID, span ID, sequence, and bag timestamp."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:12:11Z",
       "last_error": null
     },
     {

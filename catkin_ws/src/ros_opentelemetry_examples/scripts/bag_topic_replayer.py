@@ -76,11 +76,8 @@ def emit_replay_log(message: str, **fields) -> None:
         log_record["trace_id"] = format_trace_id(span_context.trace_id)
         log_record["span_id"] = format_span_id(span_context.span_id)
     print(json.dumps(log_record, sort_keys=True))
-    otlp_message = " ".join(
-        [message] + [f"{key}={value}" for key, value in fields.items()]
-    )
     try:
-        otel.emit_log(otlp_message)
+        otel.emit_log(log_record)
     except Exception:
         pass
 
@@ -122,6 +119,13 @@ def main(argv=None) -> int:
             root_span.set_attribute("bag_path", bag_path)
             root_span.set_attribute("replay_mode", replay_mode)
             root_trace_id = current_trace_id()
+            emit_replay_log(
+                "Bag replay started",
+                event="replay-start",
+                original_topic=args.topic,
+                instrumented_topic=instrumented_topic,
+                replay_mode=replay_mode,
+            )
             for bag_index, (_topic, raw_message, stamp) in enumerate(
                 bag.read_messages(topics=[args.topic], raw=True)
             ):
@@ -151,10 +155,13 @@ def main(argv=None) -> int:
                     span.set_attribute("ros.message_type", message_type)
                     emit_replay_log(
                         "Bag topic message processed",
+                        event="message-replayed",
                         original_topic=args.topic,
                         instrumented_topic=instrumented_topic,
                         bag_index=bag_index,
                         bag_stamp=bag_time_to_float(stamp),
+                        sequence=bag_index,
+                        bag_timestamp=bag_time_to_float(stamp),
                         payload_hash=message_payload_hash,
                     )
                     messages.append(
@@ -176,6 +183,13 @@ def main(argv=None) -> int:
                         instrumented_topic,
                         processing_latency_seconds,
                     )
+            emit_replay_log(
+                "Bag replay completed",
+                event="replay-complete",
+                original_topic=args.topic,
+                instrumented_topic=instrumented_topic,
+                message_count=len(messages),
+            )
 
     if not messages:
         print(

@@ -6,6 +6,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 from urllib import request
 
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
@@ -24,6 +25,7 @@ def _workspace_root() -> Path:
 class _JaegerLikeOtlpEndpoint:
     def __init__(self):
         self._spans = []
+        self._logs = []
         endpoint = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -34,11 +36,41 @@ class _JaegerLikeOtlpEndpoint:
                     export = ExportTraceServiceRequest()
                     export.ParseFromString(body)
                     endpoint._record_trace_export(export)
+                if self.path.endswith("/v1/logs"):
+                    endpoint._record_log_export(json.loads(body.decode("utf-8")))
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write(b"{}")
 
             def do_GET(self):
+                if self.path.startswith("/loki/api/v1/query_range"):
+                    parsed = urlparse(self.path)
+                    query = parse_qs(parsed.query).get("query", [""])[0]
+                    logs = endpoint._logs
+                    if "trace_id=" in query:
+                        trace_id = query.split("trace_id=", 1)[1].split()[0].strip('"{}')
+                        logs = [
+                            log
+                            for log in endpoint._logs
+                            if log.get("trace_id") == trace_id
+                            or log.get("traceId") == trace_id
+                        ]
+                    values = [
+                        [str(index + 1), json.dumps(log, sort_keys=True)]
+                        for index, log in enumerate(logs)
+                    ]
+                    payload = {
+                        "status": "success",
+                        "data": {
+                            "resultType": "streams",
+                            "result": [{"stream": {}, "values": values}] if values else [],
+                        },
+                    }
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps(payload).encode("utf-8"))
+                    return
                 if not self.path.startswith("/api/traces/"):
                     self.send_error(404)
                     return
@@ -101,8 +133,31 @@ class _JaegerLikeOtlpEndpoint:
                         }
                     )
 
+    def _record_log_export(self, export):
+        for resource_log in export.get("resourceLogs", []):
+            for scope_log in resource_log.get("scopeLogs", []):
+                for log_record in scope_log.get("logRecords", []):
+                    body = log_record.get("body", {})
+                    line = body.get("stringValue", "")
+                    try:
+                        parsed_line = json.loads(line)
+                    except json.JSONDecodeError:
+                        parsed_line = {"message": line}
+                    if "traceId" in log_record:
+                        parsed_line["traceId"] = log_record["traceId"]
+                    if "spanId" in log_record:
+                        parsed_line["spanId"] = log_record["spanId"]
+                    self._logs.append(parsed_line)
+
     def trace(self, trace_id):
         with request.urlopen(f"{self.url}/api/traces/{trace_id}", timeout=5) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def loki_query(self, trace_id):
+        query = request.quote(f'{{service_name="ros1_otel_bag_replayer"}} trace_id="{trace_id}"')
+        with request.urlopen(
+            f"{self.url}/loki/api/v1/query_range?query={query}", timeout=5
+        ) as response:
             return json.loads(response.read().decode("utf-8"))
 
 
@@ -651,4 +706,75 @@ def test_bounded_replay_message_spans_include_message_attributes():
             isinstance(tags["processing.latency.seconds"], float)
             and tags["processing.latency.seconds"] >= 0.0
             for tags in span_tags
+        )
+
+
+def test_bounded_replay_emits_correlated_loki_logs_for_each_message():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        response = telemetry.loki_query(replay_manifest["root_trace_id"])
+        loki_lines = [
+            json.loads(value[1])
+            for stream in response["data"]["result"]
+            for value in stream["values"]
+        ]
+
+        assert {line["event"] for line in loki_lines} >= {
+            "replay-start",
+            "replay-complete",
+        }
+        message_logs = [
+            line for line in loki_lines if line["event"] == "message-replayed"
+        ]
+        assert len(message_logs) == replay_manifest["message_count"] == 3
+        assert [line["sequence"] for line in message_logs] == [0, 1, 2]
+        assert [
+            line["bag_timestamp"] for line in message_logs
+        ] == [message["bag_stamp"] for message in replay_manifest["messages"]]
+        assert all(
+            line["trace_id"] == replay_manifest["root_trace_id"]
+            and len(line["span_id"]) == 16
+            for line in message_logs
         )
