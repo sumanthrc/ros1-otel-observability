@@ -1,0 +1,68 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+  filelog/ros:
+    include:
+      - /workspace/ros1-otel/.ros/log/**/*.log
+    start_at: beginning
+    operators:
+      - type: regex_parser
+        parse_from: body
+        regex: '^(?P<ros_log_body>.*)$'
+      - type: regex_parser
+        parse_from: attributes.ros_log_body
+        regex: '^(?:.*?\[trace_id=(?P<trace_id>[0-9a-f]{32})\s+span_id=(?P<span_id>[0-9a-f]{16})\]\s*)?(?P<body>.*)$'
+      - type: move
+        from: attributes.body
+        to: body
+      - type: remove
+        field: attributes.ros_log_body
+
+processors:
+  batch: {}
+  resource/ros1:
+    attributes:
+      - key: service.namespace
+        value: ros1-otel
+        action: upsert
+      - key: deployment.environment
+        value: local
+        action: upsert
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+
+  prometheus:
+    endpoint: 0.0.0.0:9464
+    namespace: ros1_otel
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/ros1, batch]
+      exporters: [otlp/jaeger]
+    metrics:
+      receivers: [otlp]
+      processors: [resource/ros1, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp, filelog/ros]
+      processors: [resource/ros1, batch]
+      exporters: [otlphttp/loki]

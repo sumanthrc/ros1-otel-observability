@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CATKIN_WS="${CATKIN_WS:-${ROOT_DIR}/catkin_ws}"
+BAG_PATH="${BAG_PATH:-${ROOT_DIR}/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag}"
+BAG_TOPIC="${BAG_TOPIC:-/status/base_status}"
+INSTRUMENTED_TOPIC="${INSTRUMENTED_TOPIC:-/telemetry_bag/status/base_status}"
+
+JAEGER_URL="${JAEGER_URL:-http://jaeger:16686}"
+PROMETHEUS_URL="${PROMETHEUS_URL:-http://prometheus:9090}"
+LOKI_URL="${LOKI_URL:-http://loki:3100}"
+GRAFANA_URL="${GRAFANA_URL:-http://grafana:3000}"
+
+export ROS_LOG_DIR="${ROS_LOG_DIR:-${ROOT_DIR}/.ros/log}"
+export ROS_MASTER_URI="${ROS_MASTER_URI:-http://localhost:11311}"
+export ROS1_OTEL_ROOT="${ROOT_DIR}"
+mkdir -p "${ROS_LOG_DIR}"
+
+PIDS=()
+
+cleanup() {
+  for pid in "${PIDS[@]:-}"; do
+    if kill -0 "${pid}" >/dev/null 2>&1; then
+      kill -- "-${pid}" >/dev/null 2>&1 || true
+      kill "${pid}" >/dev/null 2>&1 || true
+    fi
+  done
+}
+trap cleanup EXIT
+
+fail() {
+  echo "verify_bag_topic_replay: $*" >&2
+  exit 1
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || fail "missing required command: $1"
+}
+
+wait_until() {
+  local label="$1"
+  local timeout_seconds="$2"
+  shift 2
+  local start
+  start="$(date +%s)"
+  until "$@"; do
+    if [ "$(($(date +%s) - start))" -ge "${timeout_seconds}" ]; then
+      fail "timed out waiting for ${label}"
+    fi
+    sleep 1
+  done
+}
+
+ros_master_ready() {
+  rosservice list 2>/dev/null | grep -qx '/rosout/get_loggers'
+}
+
+topic_available() {
+  local topic_name="$1"
+  rostopic list 2>/dev/null | grep -qx "${topic_name}"
+}
+
+grafana_ready() {
+  curl -fsS "${GRAFANA_URL}/api/health" | jq -e '.database == "ok"' >/dev/null
+}
+
+prometheus_ready() {
+  curl -fsS "${PROMETHEUS_URL}/-/ready" >/dev/null
+}
+
+loki_ready() {
+  curl -fsS "${LOKI_URL}/ready" >/dev/null
+}
+
+jaeger_ready() {
+  curl -fsS "${JAEGER_URL}/api/services" | jq -e '.data | type == "array"' >/dev/null
+}
+
+prometheus_count() {
+  curl -fsSG \
+    --data-urlencode "query=ros1_otel_ros_bag_topic_messages_total{original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
+    "${PROMETHEUS_URL}/api/v1/query" \
+    | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
+}
+
+source_ros_setup() {
+  [ -f /opt/ros/noetic/setup.bash ] || fail "missing ROS Noetic setup file"
+  set +u
+  source /opt/ros/noetic/setup.bash
+  set -u
+}
+
+source_catkin_setup() {
+  [ -f "${CATKIN_WS}/devel/setup.bash" ] || fail "missing catkin setup file"
+  set +u
+  source "${CATKIN_WS}/devel/setup.bash"
+  set -u
+}
+
+source_ros_setup
+require_cmd curl
+require_cmd jq
+require_cmd roscore
+require_cmd rosrun
+require_cmd rosservice
+require_cmd rostopic
+require_cmd setsid
+
+[ -f "${BAG_PATH}" ] || fail "bag file not found: ${BAG_PATH}"
+
+if command -v catkin >/dev/null 2>&1; then
+  (cd "${CATKIN_WS}" && catkin build)
+else
+  (cd "${CATKIN_WS}" && catkin_make)
+fi
+
+source_catkin_setup
+
+pkill -f '/opt/ros/noetic/bin/rosmaster --core -p 11311' >/dev/null 2>&1 || true
+pkill -x bag_topic_subscriber >/dev/null 2>&1 || true
+
+wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
+wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
+wait_until "Loki at ${LOKI_URL}" 120 loki_ready
+wait_until "Jaeger at ${JAEGER_URL}" 60 jaeger_ready
+
+before_count="$(prometheus_count)"
+
+setsid roscore >"${ROOT_DIR}/.ros/bag_roscore.log" 2>&1 &
+PIDS+=("$!")
+wait_until "roscore" 30 ros_master_ready
+
+setsid rosrun ros_opentelemetry_examples bag_topic_subscriber \
+  _instrumented_topic:="${INSTRUMENTED_TOPIC}" \
+  >"${ROOT_DIR}/.ros/bag_topic_subscriber.log" 2>&1 &
+PIDS+=("$!")
+wait_until "bag telemetry topic" 30 topic_available "${INSTRUMENTED_TOPIC}"
+
+manifest_output="$(
+  rosrun ros_opentelemetry_examples bag_topic_replayer.py \
+    --bag "${BAG_PATH}" \
+    --topic "${BAG_TOPIC}" \
+    --manifest "${ROOT_DIR}/.ros/bag-replay-status_base_status-latest.json" \
+    >"${ROOT_DIR}/.ros/bag_topic_replayer.log" 2>&1
+  tail -n 1 "${ROOT_DIR}/.ros/bag_topic_replayer.log"
+)"
+
+[ -f "${manifest_output}" ] || fail "manifest was not written: ${manifest_output}"
+
+python3 "${ROOT_DIR}/scripts/check_bag_manifest.py" "${manifest_output}" \
+  >"${ROOT_DIR}/.ros/bag_manifest_check.log" 2>&1 \
+  || fail "manifest did not match rosbag; see ${ROOT_DIR}/.ros/bag_manifest_check.log"
+
+message_count="$(jq -r '.message_count' "${manifest_output}")"
+root_trace_id="$(jq -r '.root_trace_id' "${manifest_output}")"
+first_payload_hash="$(jq -r '.messages[0].payload_hash' "${manifest_output}")"
+last_payload_hash="$(jq -r '.messages[-1].payload_hash' "${manifest_output}")"
+
+sleep 5
+
+after_count="$(prometheus_count)"
+
+if ! python3 - <<PY
+observed = float("${after_count}")
+expected = int("${message_count}")
+raise SystemExit(0 if observed >= expected else 1)
+PY
+then
+  fail "Prometheus bag message count ${after_count} is less than manifest message_count ${message_count} (before=${before_count})"
+fi
+
+curl -fsSG \
+  --data-urlencode "query=ros1_otel_ros_bag_topic_latency_seconds{original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
+  "${PROMETHEUS_URL}/api/v1/query" \
+  | jq -e '.data.result | length > 0' >/dev/null \
+  || fail "missing ros_bag_topic_latency_seconds metric for ${BAG_TOPIC}"
+
+curl -fsSG \
+  --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${root_trace_id}\" |= \"${first_payload_hash}\"" \
+  "${LOKI_URL}/loki/api/v1/query_range" \
+  | jq -e '.data.result | length > 0' >/dev/null \
+  || fail "missing Loki log for first replayed bag message"
+
+curl -fsSG \
+  --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${root_trace_id}\" |= \"${last_payload_hash}\"" \
+  "${LOKI_URL}/loki/api/v1/query_range" \
+  | jq -e '.data.result | length > 0' >/dev/null \
+  || fail "missing Loki log for last replayed bag message"
+
+curl -fsSG \
+  --data-urlencode "service=ros1_otel_bag_replayer" \
+  --data-urlencode "lookback=1h" \
+  --data-urlencode "limit=20" \
+  "${JAEGER_URL}/api/traces" \
+  | jq -e --arg trace_id "${root_trace_id}" --argjson message_count "${message_count}" '
+      .data[]
+      | select(.traceID == $trace_id)
+      | select((.spans | length) >= ($message_count + 1))
+    ' >/dev/null \
+  || fail "missing Jaeger bag replay trace ${root_trace_id}"
+
+echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count}"

@@ -1,0 +1,647 @@
+{
+  "project": "ros1-otel rosbag telemetry replayer",
+  "spec_version": 1,
+  "created_at": "2026-05-18T11:35:30Z",
+  "features": [
+    {
+      "id": "F001",
+      "category": "functional",
+      "priority": "p0",
+      "description": "A developer can run the rosbag telemetry replayer as a plain executable without starting roscore.",
+      "acceptance_steps": [
+        "Run the documented replayer command in a shell where no roscore is running.",
+        "Confirm the process starts, reads the configured bag, and exits with code 0 for a bounded replay.",
+        "Confirm the command does not call rostopic, rosrun, rospy.Publisher, or wait for a ROS master.",
+        "Confirm the run writes a replay manifest for the processed messages."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F002",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The replayer validates the configured rosbag path before emitting telemetry.",
+      "acceptance_steps": [
+        "Run the replayer with a missing bag path.",
+        "Confirm it exits non-zero before creating spans, logs, metrics, or a manifest.",
+        "Confirm the error names the invalid bag path.",
+        "Run it with the default bag path and confirm validation passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F003",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The replayer validates that the configured base status topic exists in the bag.",
+      "acceptance_steps": [
+        "Run the replayer against the default bag and `/status/base_status`.",
+        "Confirm the topic validation succeeds before message processing.",
+        "Run it with a nonexistent topic.",
+        "Confirm it exits non-zero and reports the missing configured topic."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F004",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The replayer does not fall back from `/status/base_status` to `/staus/base_status`.",
+      "acceptance_steps": [
+        "Run the replayer with `/status/base_status` against a bag where only `/staus/base_status` is available or simulate that topic listing.",
+        "Confirm the run exits non-zero.",
+        "Confirm the error says the configured topic is missing.",
+        "Confirm telemetry is not emitted for the misspelled topic."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F005",
+      "category": "functional",
+      "priority": "p0",
+      "description": "A bounded replay processes only the requested number of base status messages.",
+      "acceptance_steps": [
+        "Run the replayer with the default bag, default topic, and a small message limit.",
+        "Confirm the manifest message count equals the requested limit.",
+        "Confirm Jaeger contains one child span per processed message.",
+        "Confirm Prometheus message metrics reflect the same bounded count."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F006",
+      "category": "functional",
+      "priority": "p0",
+      "description": "A replay run creates one root trace with per-message child spans in Jaeger.",
+      "acceptance_steps": [
+        "Run a bounded replay against the default bag.",
+        "Open or query Jaeger for the manifest trace ID.",
+        "Confirm one replay-level root span exists.",
+        "Confirm each replayed base status message has a child span under the same trace."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F007",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Per-message spans include sequence, bag timestamp, ROS message type, and processing latency attributes.",
+      "acceptance_steps": [
+        "Run a bounded replay and query its Jaeger trace.",
+        "Inspect each message span.",
+        "Confirm the span includes message sequence and bag timestamp attributes.",
+        "Confirm the span includes ROS message type and processing latency attributes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F008",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The replayer emits structured correlated logs with trace ID and span ID for each replayed message.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Query Loki for logs matching the manifest trace ID.",
+        "Confirm replay-start and replay-complete log events are present.",
+        "Confirm each message log contains the trace ID, span ID, sequence, and bag timestamp."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F009",
+      "category": "non_functional",
+      "priority": "p0",
+      "description": "Replay telemetry never exports raw full base status message payloads.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Inspect the manifest, message spans, and Loki logs.",
+        "Confirm no serialized full message payload or raw byte dump is present.",
+        "Confirm only hashes and safe scalar fields are exported."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F010",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Prometheus exposes the total processed replay message count.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Query Prometheus for the focused replay message count metric.",
+        "Confirm labels identify the configured bag and base status topic.",
+        "Confirm the observed count is at least the replay manifest message count for that run."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F011",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Prometheus exposes replay failure count for validation and processing failures.",
+      "acceptance_steps": [
+        "Run a successful bounded replay and query the replay failure metric.",
+        "Confirm the metric is present with a zero or unchanged value for the successful run.",
+        "Run the replayer with an invalid topic.",
+        "Confirm the failure metric records the failed replay path when metrics export is available."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F012",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Prometheus exposes replay duration for each bounded replay run.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Query Prometheus for the focused replay duration metric.",
+        "Confirm the metric is present with bag and topic labels.",
+        "Confirm the value is positive for the completed replay."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F013",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Prometheus exposes per-message processing latency for replayed base status messages.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Query Prometheus for the focused message latency metric.",
+        "Confirm the metric is present with bag and topic labels.",
+        "Confirm observed values are non-negative."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F014",
+      "category": "functional",
+      "priority": "p0",
+      "description": "A replay manifest ties the replay trace ID to the processed bag messages.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Open the manifest path printed by the replayer.",
+        "Confirm it contains the bag path, base status topic, replay trace ID, message count, and message list.",
+        "Confirm each message entry includes sequence, bag timestamp, message type, and payload hash."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F015",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The replay manifest can be cross-checked against the source rosbag.",
+      "acceptance_steps": [
+        "Run a bounded replay and capture the manifest path.",
+        "Run the manifest checker against the manifest.",
+        "Confirm it verifies message count, sequence, bag timestamp, message type, and payload hash.",
+        "Confirm the checker exits non-zero when the manifest is tampered with."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F016",
+      "category": "functional",
+      "priority": "p0",
+      "description": "A deterministic verification script proves Jaeger, Loki, Prometheus, and Grafana evidence for a bounded replay.",
+      "acceptance_steps": [
+        "Run the documented verification script against the observability stack.",
+        "Confirm it performs a bounded replay of the default bag and topic.",
+        "Confirm it queries Jaeger, Loki, Prometheus, and Grafana for replay evidence.",
+        "Confirm it exits 0 only when all required telemetry signals are present."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F017",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The deterministic verification script exits non-zero when Jaeger replay traces are missing.",
+      "acceptance_steps": [
+        "Run the verification script with a Jaeger URL that cannot return the replay trace.",
+        "Confirm the script exits non-zero.",
+        "Confirm the failure message names the missing Jaeger trace evidence.",
+        "Restore the normal Jaeger URL and confirm the check can pass."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F018",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The deterministic verification script exits non-zero when Loki correlated logs are missing.",
+      "acceptance_steps": [
+        "Run the verification script with a Loki URL or query condition that cannot return replay logs.",
+        "Confirm the script exits non-zero.",
+        "Confirm the failure message names missing Loki trace or span log evidence.",
+        "Restore normal Loki access and confirm the check can pass."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F019",
+      "category": "functional",
+      "priority": "p0",
+      "description": "The deterministic verification script exits non-zero when Prometheus replay metrics are missing.",
+      "acceptance_steps": [
+        "Run the verification script with a Prometheus URL or query condition that cannot return replay metrics.",
+        "Confirm the script exits non-zero.",
+        "Confirm the failure message names the missing replay metric.",
+        "Restore normal Prometheus access and confirm the check can pass."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F020",
+      "category": "functional",
+      "priority": "p0",
+      "description": "Grafana exposes a replay dashboard backed by the replay telemetry datasources.",
+      "acceptance_steps": [
+        "Start or use the observability stack.",
+        "Open or query Grafana for the replay dashboard.",
+        "Confirm dashboard panels use Prometheus, Loki, and Jaeger datasource-backed replay queries.",
+        "Confirm the verification script checks for this dashboard path rather than only Grafana health."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F021",
+      "category": "functional",
+      "priority": "p1",
+      "description": "Replay timing preserves original inter-message delays by default.",
+      "acceptance_steps": [
+        "Run a bounded replay with timing preservation enabled.",
+        "Compare wall-clock gaps between processed messages to source bag timestamp gaps.",
+        "Confirm the replay sleeps between messages according to the original timing.",
+        "Confirm timing behavior is recorded in the manifest."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F022",
+      "category": "functional",
+      "priority": "p1",
+      "description": "A developer can configure bag path, base status topic, message limit, and exporter endpoints by CLI flags or environment variables.",
+      "acceptance_steps": [
+        "Run the replayer with CLI overrides for bag path, topic, and message limit.",
+        "Run it again with equivalent environment variable overrides.",
+        "Confirm both runs process the requested inputs.",
+        "Confirm exporter endpoint overrides are visible in telemetry setup or documented diagnostics."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F023",
+      "category": "functional",
+      "priority": "p1",
+      "description": "The replayer attaches safe scalar base status fields when they are available.",
+      "acceptance_steps": [
+        "Run a bounded replay on messages with extractable scalar base status fields.",
+        "Inspect message spans, logs, or manifest entries.",
+        "Confirm safe scalar fields are attached as optional enrichment.",
+        "Confirm missing fields do not fail the replay."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F024",
+      "category": "functional",
+      "priority": "p1",
+      "description": "The replayer emits JSON stdout logs suitable for collector ingestion.",
+      "acceptance_steps": [
+        "Run a bounded replay with stdout captured.",
+        "Parse each replay log line as JSON.",
+        "Confirm fields include event name, trace ID, span ID, topic, sequence, and bag timestamp where applicable.",
+        "Confirm the logs avoid raw full message payloads."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F025",
+      "category": "infra",
+      "priority": "p1",
+      "description": "The OpenTelemetry Collector receives replay traces, metrics, and logs from the replayer.",
+      "acceptance_steps": [
+        "Run a bounded replay with the observability stack available.",
+        "Confirm collector configuration accepts OTLP traces and metrics from the replayer.",
+        "Confirm collector log ingestion captures JSON replay logs.",
+        "Confirm collector routes replay signals to Jaeger, Prometheus, and Loki."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F026",
+      "category": "infra",
+      "priority": "p1",
+      "description": "The repo documents one command for a fresh agent or developer to run the replay verification loop.",
+      "acceptance_steps": [
+        "Open the README or verification documentation.",
+        "Find one documented command for the replay verification loop.",
+        "Run the command in the ROS 1 Noetic container workspace.",
+        "Confirm it performs the bounded replay and backend checks described by the spec."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F027",
+      "category": "infra",
+      "priority": "p1",
+      "description": "`init.sh --check` remains a fast startup smoke check for coding agents.",
+      "acceptance_steps": [
+        "Run `./init.sh --check` from the repo root.",
+        "Confirm it exits 0 in less than 10 seconds.",
+        "Confirm it checks workspace prerequisites without running a full telemetry replay.",
+        "Confirm `./init.sh` delegates heavier verification to the runtime verification script."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F028",
+      "category": "infra",
+      "priority": "p1",
+      "description": "The default development check uses the rosbag replay verification loop instead of legacy demo flows.",
+      "acceptance_steps": [
+        "Run the repo's default development check command.",
+        "Confirm it invokes the bounded rosbag replay verifier.",
+        "Confirm it no longer requires service, topic, or action demo nodes.",
+        "Confirm failures point to replay verification evidence."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F029",
+      "category": "functional",
+      "priority": "p1",
+      "description": "The replayer reports a clear non-zero failure when no selected base status messages are processed.",
+      "acceptance_steps": [
+        "Run the replayer with a valid bag and a topic that has zero selected messages.",
+        "Confirm it exits non-zero.",
+        "Confirm the error names the bag and topic.",
+        "Confirm any manifest or failure telemetry clearly records zero processed messages."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F030",
+      "category": "non_functional",
+      "priority": "p1",
+      "description": "The replayer handles exporter outages with bounded timeouts and useful failures.",
+      "acceptance_steps": [
+        "Run a bounded replay with an unreachable collector endpoint.",
+        "Confirm the process does not hang indefinitely.",
+        "Confirm it exits non-zero or records a clear degraded telemetry failure according to the documented behavior.",
+        "Confirm the failure message names the unreachable exporter path."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F031",
+      "category": "functional",
+      "priority": "p1",
+      "description": "A user can inspect replay results from the manifest without opening backend UIs.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Open the manifest.",
+        "Confirm it contains enough query keys to find Jaeger, Loki, Prometheus, and Grafana evidence.",
+        "Confirm the manifest includes replay success or failure status and duration."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F032",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Obsolete service demo flows are removed from the runtime verification path.",
+      "acceptance_steps": [
+        "Run the replay verification script.",
+        "Confirm it does not start or require service client or service server demo nodes.",
+        "Confirm README or verification docs no longer direct users to service demo verification for the target path.",
+        "Confirm rosbag replay functionality still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F033",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Obsolete topic demo flows are removed from the runtime verification path.",
+      "acceptance_steps": [
+        "Run the replay verification script.",
+        "Confirm it does not start or require legacy topic publisher or subscriber demo nodes.",
+        "Confirm docs no longer present the legacy topic demo as the target verification path.",
+        "Confirm rosbag replay functionality still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F034",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Obsolete action demo flows are removed from the runtime verification path.",
+      "acceptance_steps": [
+        "Run the replay verification script.",
+        "Confirm it does not start or require action client or action server demo nodes.",
+        "Confirm docs no longer present the legacy action demo as the target verification path.",
+        "Confirm rosbag replay functionality still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F035",
+      "category": "infra",
+      "priority": "p1",
+      "description": "The vendored ROS 2 example tree is removed while stable ROS 2 design notes remain available.",
+      "acceptance_steps": [
+        "Inspect the repo tree.",
+        "Confirm the vendored ROS 2 example source tree is no longer part of the workspace.",
+        "Confirm `docs/reference/ros2-opentelemetry-notes.md` remains present.",
+        "Confirm ROS 1 replay verification still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F036",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Unused C++ telemetry helper code is removed from the focused replay workspace.",
+      "acceptance_steps": [
+        "Inspect the catkin workspace packages.",
+        "Confirm unused C++ helper targets that are unrelated to rosbag replay are gone.",
+        "Confirm no runtime verification path depends on the removed C++ helper.",
+        "Confirm the replay verification loop still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F037",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Unused trace metadata interface packages are removed from the focused replay workspace.",
+      "acceptance_steps": [
+        "Inspect the catkin workspace packages.",
+        "Confirm unused trace metadata interface packages are gone when they are not needed by the plain replayer.",
+        "Confirm the replayer still records trace IDs and span IDs in telemetry.",
+        "Confirm replay verification still passes."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F038",
+      "category": "infra",
+      "priority": "p1",
+      "description": "Python telemetry helper behavior needed by replay is folded into the focused bag replayer package.",
+      "acceptance_steps": [
+        "Inspect the replayer package.",
+        "Confirm replay telemetry setup is available without depending on an unrelated demo helper package.",
+        "Run a bounded replay.",
+        "Confirm traces, logs, metrics, and manifest output still work."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F039",
+      "category": "non_functional",
+      "priority": "p2",
+      "description": "Replay metrics use focused rosbag replay metric names rather than legacy service, topic, or action names.",
+      "acceptance_steps": [
+        "Run a bounded replay.",
+        "Query Prometheus for replay metrics.",
+        "Confirm metric names identify rosbag replay message count, failure count, duration, and latency.",
+        "Confirm legacy service, generic topic, and action metric names are not required for replay verification."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    },
+    {
+      "id": "F040",
+      "category": "non_functional",
+      "priority": "p2",
+      "description": "The focused replay workspace excludes generated outputs, local harness state, caches, logs, and credentials from git.",
+      "acceptance_steps": [
+        "Run `git status --ignored --short` after a replay and agent run.",
+        "Confirm catkin build outputs, `.ros`, `.codex`, `.home`, `.harness/runs`, local halt or state files, caches, and logs are ignored.",
+        "Confirm source files, docs, observability config, scripts, and harness feature files remain trackable.",
+        "Confirm no credentials are staged for commit."
+      ],
+      "passes": false,
+      "attempts": 0,
+      "last_attempt_at": null,
+      "last_error": null
+    }
+  ]
+}

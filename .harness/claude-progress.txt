@@ -1,0 +1,25 @@
+[2026-05-18T09:03:17+02:00] [codex] [setup] Created ros1-otel harness scaffold from agentic_loop inputs.
+  files_changed: .harness/, .codex/agents/, .codex/skills/{grill-with-docs,tdd,diagnose}, init.sh, src/, tests/
+  git_sha: none
+  notes: Existing ros1-otel files were left in place. Harness project_spec.md and feature_list.json are placeholders until the grill/initializer phases replace them with approved scope.
+---
+[2026-05-18T12:59:54+02:00] [codex] [handoff] Prepared external grill handoff for autonomous initializer start.
+  files_changed: .harness/project_spec.md, .harness/APPROVED, .harness/CONTEXT.md, .harness/docs/adr/
+  git_sha: none
+  notes: Built project_spec.md from prompt.md plus root CONTEXT.md and docs/adr decisions. Harness preflight now accepts the external grill handoff and will start at initializer because feature_list.json is missing or empty.
+---
+[2026-05-18T13:12:00+02:00] [codex] [setup] Readied harness loop for initializer-first autonomous run.
+  files_changed: .harness/harness.py, .harness/agents/initializer.toml, .codex/agents/initializer.toml, .harness/prompts/initializer.md, AGENTS.md, README.md, .harness/README.md
+  git_sha: none
+  notes: Grill agent files were removed from the loop earlier. Console streaming now suppresses prompt/tool dumps and surfaces only compact status/marker lines. Preflight shows approved handoff ready, no feature list, no state file, and no halt file.
+---
+[2026-05-18T13:18:00+02:00] [codex] [setup] Patched harness Codex launch flags for danger-full-access container runs.
+  files_changed: .harness/harness.py
+  git_sha: none
+  notes: Initializer halt was caused by nested bwrap sandbox startup failure inside the spawned Codex session. Harness now omits deprecated --full-auto when HARNESS_CODEX_SANDBOX=danger-full-access is active.
+---
+[2026-05-18T11:35:30Z] [initializer] [initializer] Created harness feature baseline for the focused ROS 1 rosbag telemetry refactor.
+  files_changed: .harness/feature_list.json
+  git_sha: pending-baseline
+  notes: Wrote 40 user-observable feature slices from the locked spec, all with passes:false. Verified ./init.sh --check and git ignored local state before baseline commit.
+---

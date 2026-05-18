@@ -1,0 +1,8 @@
+string original_topic
+string instrumented_topic
+uint32 bag_index
+time bag_stamp
+string message_type
+string message_md5
+string payload_hash
+ros_opentelemetry_interfaces/TraceMetadata trace_metadata

@@ -1,0 +1,35 @@
+services:
+  agent:
+    build:
+      context: .
+      dockerfile: docker/agent-dev.Dockerfile
+    image: ros1-otel-agent-dev:latest
+    working_dir: /workspace/ros1-otel
+    environment:
+      - ROS_LOG_DIR=/workspace/ros1-otel/.ros/log
+      - ROS_MASTER_URI=http://localhost:11311
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://otel-collector:4318/v1/traces
+      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://otel-collector:4318/v1/metrics
+      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://otel-collector:4318/v1/logs
+      - JAEGER_URL=http://jaeger:16686
+      - PROMETHEUS_URL=http://prometheus:9090
+      - LOKI_URL=http://loki:3100
+      - GRAFANA_URL=http://grafana:3000
+      - HOME=/workspace/ros1-otel/.home
+      - CODEX_HOME=/workspace/ros1-otel/.codex
+      - HARNESS_CODEX_SANDBOX=danger-full-access
+      - OPENAI_API_KEY
+    volumes:
+      - .:/workspace/ros1-otel:rw
+    tmpfs:
+      - /tmp
+      - /var/tmp
+    command: ["sleep", "infinity"]
+    networks:
+      - ros1-otel-net
+
+networks:
+  ros1-otel-net:
+    name: ros1-otel-net
+    external: true
