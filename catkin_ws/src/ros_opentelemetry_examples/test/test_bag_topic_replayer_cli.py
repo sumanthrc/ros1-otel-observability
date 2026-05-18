@@ -736,20 +736,29 @@ def test_runtime_verification_docs_do_not_route_to_obsolete_service_demo_flow():
         "docs/verification.md": (root / "docs/verification.md").read_text(
             encoding="utf-8"
         ),
+        "docs/runs/baseline-otel-slice.md": (
+            root / "docs/runs/baseline-otel-slice.md"
+        ).read_text(encoding="utf-8"),
     }
 
     obsolete_runtime_terms = (
         "scripts/verify_telemetry_slice.sh",
         "ros1_otel_service_client",
         "ros1_otel_service_server",
+        "ros1_otel_action_client",
+        "ros1_otel_action_server",
         "bag_topic_subscriber",
         "topic_subscriber",
         "topic_publisher.py",
         "ros_service_requests_total",
         "ros_service_latency_seconds",
+        "ros_action_goals_total",
+        "ros_action_latency_seconds",
+        "ros_action_status",
         "ros_topic_messages_total",
         "ros_topic_latency_seconds",
         "/telemetry_echo",
+        "/telemetry_action",
         "/telemetry_topic",
     )
 
@@ -834,7 +843,7 @@ def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
         assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
 
 
-def test_replay_verifier_does_not_start_legacy_topic_demo_nodes():
+def test_replay_verifier_does_not_start_legacy_topic_or_action_demo_nodes():
     root = _workspace_root()
 
     with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
@@ -851,6 +860,8 @@ def test_replay_verifier_does_not_start_legacy_topic_demo_nodes():
             "bag_topic_subscriber",
             "topic_subscriber",
             "topic_publisher.py",
+            "action_server",
+            "action_client.py",
         ):
             assert obsolete_demo not in invoked_nodes
 
