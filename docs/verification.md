@@ -220,6 +220,10 @@ ros1_otel_rosbag_replay_messages_total{bag_path="/workspace/ros1-otel/exr1-no260
 ```
 
 ```promql
+ros1_otel_rosbag_replay_failures_total{bag_path="/workspace/ros1-otel/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag",original_topic="/status/not_base_status",instrumented_topic="/telemetry_bag/status/not_base_status",failure_type="validation"}
+```
+
+```promql
 ros1_otel_ros_bag_topic_latency_seconds{original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status"}
 ```
 

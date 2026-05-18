@@ -22,6 +22,7 @@ _meter_provider = None
 _component_name = "ros1_otel"
 _request_counter = None
 _bag_topic_counter = None
+_bag_topic_failure_counter = None
 _latency_gauge = None
 _bag_topic_latency_gauge = None
 _last_latency: Dict[str, float] = {}
@@ -42,6 +43,7 @@ def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
 
 def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> None:
     global _tracer, _meter_provider, _component_name, _request_counter, _bag_topic_counter
+    global _bag_topic_failure_counter
     global _latency_gauge, _bag_topic_latency_gauge
     _component_name = component_name
 
@@ -70,6 +72,7 @@ def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> No
         meter = metrics.get_meter(component_name)
         _request_counter = meter.create_counter("ros_service_requests")
         _bag_topic_counter = meter.create_counter("rosbag_replay_messages")
+        _bag_topic_failure_counter = meter.create_counter("rosbag_replay_failures")
         _latency_gauge = meter.create_observable_gauge(
             "ros_service_latency_seconds",
             callbacks=[
@@ -216,6 +219,25 @@ def record_bag_topic_message(
                 "original_topic": original_topic,
                 "instrumented_topic": instrumented_topic,
                 "status": status,
+            },
+        )
+
+
+def record_bag_topic_failure(
+    bag_path: str,
+    original_topic: str,
+    instrumented_topic: str,
+    failure_type: str,
+    count: int = 1,
+) -> None:
+    if _bag_topic_failure_counter is not None:
+        _bag_topic_failure_counter.add(
+            count,
+            {
+                "bag_path": bag_path,
+                "original_topic": original_topic,
+                "instrumented_topic": instrumented_topic,
+                "failure_type": failure_type,
             },
         )
 

@@ -84,6 +84,15 @@ prometheus_count() {
     | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
 }
 
+prometheus_failure_count() {
+  local topic="$1"
+  local instrumented_topic="$2"
+  curl -fsSG \
+    --data-urlencode "query=ros1_otel_rosbag_replay_failures_total{bag_path=\"${BAG_PATH}\",original_topic=\"${topic}\",instrumented_topic=\"${instrumented_topic}\",failure_type=\"validation\"}" \
+    "${PROMETHEUS_URL}/api/v1/query" \
+    | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
+}
+
 source_ros_setup() {
   [ -f /opt/ros/noetic/setup.bash ] || fail "missing ROS Noetic setup file"
   set +u
@@ -126,6 +135,10 @@ wait_until "Loki at ${LOKI_URL}" 120 loki_ready
 wait_until "Jaeger at ${JAEGER_URL}" 60 jaeger_ready
 
 before_count="$(prometheus_count)"
+before_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTED_TOPIC}")"
+missing_topic="/status/not_base_status"
+missing_instrumented_topic="/telemetry_bag/status/not_base_status"
+before_missing_failures="$(prometheus_failure_count "${missing_topic}" "${missing_instrumented_topic}")"
 
 setsid roscore >"${ROOT_DIR}/.ros/bag_roscore.log" 2>&1 &
 PIDS+=("$!")
@@ -160,6 +173,7 @@ last_payload_hash="$(jq -r '.messages[-1].payload_hash' "${manifest_output}")"
 sleep 5
 
 after_count="$(prometheus_count)"
+after_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTED_TOPIC}")"
 
 if ! python3 - <<PY
 observed = float("${after_count}")
@@ -168,6 +182,30 @@ raise SystemExit(0 if observed >= expected else 1)
 PY
 then
   fail "Prometheus rosbag replay message count ${after_count} is less than manifest message_count ${message_count} (before=${before_count})"
+fi
+
+if [ "${after_success_failures}" != "${before_success_failures}" ]; then
+  fail "Prometheus rosbag replay failure count changed during successful replay: before=${before_success_failures} after=${after_success_failures}"
+fi
+
+if rosrun ros_opentelemetry_examples bag_topic_replayer.py \
+  --bag "${BAG_PATH}" \
+  --topic "${missing_topic}" \
+  --manifest "${ROOT_DIR}/.ros/bag-replay-missing-topic.json" \
+  >"${ROOT_DIR}/.ros/bag_topic_replayer_missing_topic.log" 2>&1
+then
+  fail "invalid topic replay unexpectedly succeeded"
+fi
+
+sleep 5
+after_missing_failures="$(prometheus_failure_count "${missing_topic}" "${missing_instrumented_topic}")"
+if ! python3 - <<PY
+before = float("${before_missing_failures}")
+after = float("${after_missing_failures}")
+raise SystemExit(0 if after > before else 1)
+PY
+then
+  fail "Prometheus rosbag replay failure count did not increase for invalid topic: before=${before_missing_failures} after=${after_missing_failures}"
 fi
 
 curl -fsSG \
@@ -200,4 +238,4 @@ curl -fsSG \
     ' >/dev/null \
   || fail "missing Jaeger bag replay trace ${root_trace_id}"
 
-echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count}"
+echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} failure_count=${after_missing_failures}"

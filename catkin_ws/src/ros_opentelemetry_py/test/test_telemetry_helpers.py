@@ -114,15 +114,34 @@ class _FakeCounter:
 
 def test_service_metric_helpers_use_expected_labels():
     counter = _FakeCounter()
+    failure_counter = _FakeCounter()
     with mock.patch.object(otel, "_request_counter", counter):
-        otel._last_latency.clear()
-        otel._heartbeat.clear()
-        otel.record_service_request("/telemetry_echo", "ok")
-        otel.record_service_latency("/telemetry_echo", 0.125)
-        otel.record_node_heartbeat("ros1_otel_service_client")
+        with mock.patch.object(otel, "_bag_topic_failure_counter", failure_counter):
+            otel._last_latency.clear()
+            otel._heartbeat.clear()
+            otel.record_service_request("/telemetry_echo", "ok")
+            otel.record_service_latency("/telemetry_echo", 0.125)
+            otel.record_node_heartbeat("ros1_otel_service_client")
+            otel.record_bag_topic_failure(
+                "/tmp/example.bag",
+                "/status/base_status",
+                "/telemetry_bag/status/base_status",
+                "validation",
+            )
 
     assert counter.calls == [
         (1, {"service": "/telemetry_echo", "status": "ok"})
+    ]
+    assert failure_counter.calls == [
+        (
+            1,
+            {
+                "bag_path": "/tmp/example.bag",
+                "original_topic": "/status/base_status",
+                "instrumented_topic": "/telemetry_bag/status/base_status",
+                "failure_type": "validation",
+            },
+        )
     ]
     assert otel._last_latency == {"/telemetry_echo": 0.125}
     assert set(otel._heartbeat) == {"ros1_otel_service_client"}
@@ -184,5 +203,7 @@ def test_setup_tracer_creates_expected_service_metric_names():
         otel.setup_tracer("ros1_otel_service_client", "http://collector:4318")
 
     assert ("counter", "ros_service_requests", None) in created
+    assert ("counter", "rosbag_replay_messages", None) in created
+    assert ("counter", "rosbag_replay_failures", None) in created
     assert ("gauge", "ros_service_latency_seconds", "s") in created
     assert ("gauge", "ros_node_heartbeat_unixtime", None) in created

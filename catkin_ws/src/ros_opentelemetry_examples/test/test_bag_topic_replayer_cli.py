@@ -499,6 +499,9 @@ def get_tracer(name):
 def emit_log(message):
     print("OTEL_CALL emit_log")
 
+def record_bag_topic_failure(bag_path, original_topic, instrumented_topic, failure_type, count=1):
+    print("OTEL_FAILURE " + original_topic + " " + instrumented_topic + " " + failure_type + " " + str(count))
+
 def force_flush():
     print("OTEL_CALL force_flush")
 """,
@@ -535,7 +538,9 @@ def force_flush():
         assert "configured base status topic" in result.stderr
         assert "/status/base_status" in result.stderr
         assert "/staus/base_status" not in result.stderr
-        assert "OTEL_CALL" not in result.stdout
+        assert "OTEL_FAILURE /status/base_status /telemetry_bag/status/base_status validation 1" in result.stdout
+        assert "OTEL_CALL get_tracer" not in result.stdout
+        assert "OTEL_CALL emit_log" not in result.stdout
         assert "Traceback" not in result.stderr
         assert not manifest.exists()
 
@@ -782,6 +787,101 @@ def test_prometheus_exposes_total_processed_replay_message_count():
         assert metric["original_topic"] == "/status/base_status"
         assert metric["instrumented_topic"] == "/telemetry_bag/status/base_status"
         assert float(results[0]["value"][1]) >= replay_manifest["message_count"] == 3
+
+
+def test_prometheus_exposes_replay_failure_count_for_validation_failures():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        success = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert success.returncode == 0, success.stderr + success.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        success_query = (
+            'ros1_otel_rosbag_replay_failures_total{'
+            f'bag_path="{replay_manifest["bag_path"]}",'
+            f'original_topic="{replay_manifest["original_topic"]}",'
+            f'instrumented_topic="{replay_manifest["instrumented_topic"]}",'
+            'failure_type="validation"}'
+        )
+        success_results = telemetry.prometheus_query(success_query)["data"]["result"]
+
+        assert len(success_results) == 1
+        assert float(success_results[0]["value"][1]) == 0
+
+        missing_topic = "/status/not_base_status"
+        failure_manifest = Path(temp_dir) / "bag-replay-missing-topic.json"
+        failure = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--topic",
+                missing_topic,
+                "--limit",
+                "3",
+                "--manifest",
+                str(failure_manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert failure.returncode == 1
+        assert not failure_manifest.exists()
+
+        failure_query = (
+            'ros1_otel_rosbag_replay_failures_total{'
+            f'bag_path="{replay_manifest["bag_path"]}",'
+            f'original_topic="{missing_topic}",'
+            f'instrumented_topic="/telemetry_bag{missing_topic}",'
+            'failure_type="validation"}'
+        )
+        failure_results = telemetry.prometheus_query(failure_query)["data"]["result"]
+
+        assert len(failure_results) == 1
+        assert float(failure_results[0]["value"][1]) >= 1
 
 
 def _attribute_value(value):

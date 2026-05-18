@@ -82,6 +82,21 @@ def emit_replay_log(message: str, **fields) -> None:
         pass
 
 
+def record_replay_failure(
+    bag_path: str,
+    original_topic: str,
+    instrumented_topic: str,
+    failure_type: str,
+    count: int = 1,
+) -> None:
+    try:
+        otel.record_bag_topic_failure(
+            bag_path, original_topic, instrumented_topic, failure_type, count=count
+        )
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
     args = parse_args(argv or sys.argv[1:])
     if args.limit < 1:
@@ -103,15 +118,20 @@ def main(argv=None) -> int:
     root_trace_id = ""
 
     with rosbag.Bag(bag_path) as bag:
+        otel.setup_tracer("ros1_otel_bag_replayer")
+        otel.record_node_heartbeat("ros1_otel_bag_replayer")
         if not bag_contains_topic(bag, args.topic):
+            record_replay_failure(bag_path, args.topic, instrumented_topic, "validation")
+            try:
+                otel.force_flush()
+            except Exception:
+                pass
             print(
                 f"configured base status topic not found in bag: {args.topic}",
                 file=sys.stderr,
             )
             return 1
 
-        otel.setup_tracer("ros1_otel_bag_replayer")
-        otel.record_node_heartbeat("ros1_otel_bag_replayer")
         tracer = otel.get_tracer("ros1_otel_bag_replayer")
         with tracer.start_as_current_span("bag replay topic") as root_span:
             root_span.set_attribute("original_topic", args.topic)
@@ -119,6 +139,9 @@ def main(argv=None) -> int:
             root_span.set_attribute("bag_path", bag_path)
             root_span.set_attribute("replay_mode", replay_mode)
             root_trace_id = current_trace_id()
+            record_replay_failure(
+                bag_path, args.topic, instrumented_topic, "validation", count=0
+            )
             emit_replay_log(
                 "Bag replay started",
                 event="replay-start",
