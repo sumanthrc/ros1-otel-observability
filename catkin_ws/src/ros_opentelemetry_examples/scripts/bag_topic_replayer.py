@@ -34,6 +34,10 @@ def manifest_path_for(root_dir: str, original_topic: str, trace_id: str) -> str:
     return os.path.join(root_dir, ".ros", f"bag-replay-{safe_topic}-{trace_id}.json")
 
 
+def bag_contains_topic(bag, topic: str) -> bool:
+    return topic in bag.get_type_and_topic_info()[1]
+
+
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Replay a rosbag topic with telemetry metadata.")
     parser.add_argument("--bag", required=True, help="Path to the rosbag file.")
@@ -103,6 +107,13 @@ def main(argv=None) -> int:
         root_trace_id = current_trace_id()
 
         with rosbag.Bag(bag_path) as bag:
+            if not bag_contains_topic(bag, args.topic):
+                print(
+                    f"configured base status topic not found in bag: {args.topic}",
+                    file=sys.stderr,
+                )
+                return 1
+
             for bag_index, (_topic, raw_message, stamp) in enumerate(
                 bag.read_messages(topics=[args.topic], raw=True)
             ):

@@ -30,9 +30,9 @@
         "Confirm the error names the invalid bag path.",
         "Run it with the default bag path and confirm validation passes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T11:47:45Z",
       "last_error": null
     },
     {
