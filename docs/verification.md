@@ -172,6 +172,14 @@ time() - ros1_otel_ros_node_heartbeat_unixtime{node="ros1_otel_action_server"}
 
 ## Rosbag Topic Replay
 
+Run the deterministic verifier first:
+
+```bash
+scripts/verify_bag_topic_replay.sh
+```
+
+By default it performs a bounded Verification Replay of 10 messages from the default Base Status Topic, validates the Replay Manifest against the source rosbag, and queries Jaeger, Loki, Prometheus, and Grafana datasource paths for replay evidence. Override the bound with `REPLAY_LIMIT=<count>` when a shorter or longer verification run is needed.
+
 Run the bag replayer from the workspace:
 
 ```bash

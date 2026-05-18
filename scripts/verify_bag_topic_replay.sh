@@ -6,6 +6,7 @@ CATKIN_WS="${CATKIN_WS:-${ROOT_DIR}/catkin_ws}"
 BAG_PATH="${BAG_PATH:-${ROOT_DIR}/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag}"
 BAG_TOPIC="${BAG_TOPIC:-/status/base_status}"
 INSTRUMENTED_TOPIC="${INSTRUMENTED_TOPIC:-/telemetry_bag/status/base_status}"
+REPLAY_LIMIT="${REPLAY_LIMIT:-10}"
 
 JAEGER_URL="${JAEGER_URL:-http://jaeger:16686}"
 PROMETHEUS_URL="${PROMETHEUS_URL:-http://prometheus:9090}"
@@ -107,6 +108,34 @@ prometheus_processing_latency() {
     | jq -r '[.data.result[]?.value[1] | tonumber] | min // -1'
 }
 
+grafana_prometheus_count() {
+  curl -fsSG \
+    --data-urlencode "query=ros1_otel_rosbag_replay_messages_total{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\",status=\"ok\"}" \
+    "${GRAFANA_URL}/api/datasources/proxy/uid/Prometheus/api/v1/query" \
+    | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
+}
+
+grafana_loki_has_replay_log() {
+  local trace_id="$1"
+  local payload_hash="$2"
+  curl -fsSG \
+    --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${trace_id}\" |= \"${payload_hash}\"" \
+    "${GRAFANA_URL}/api/datasources/proxy/uid/Loki/loki/api/v1/query_range" \
+    | jq -e '.data.result | length > 0' >/dev/null
+}
+
+grafana_jaeger_has_replay_trace() {
+  local trace_id="$1"
+  local expected_message_count="$2"
+  curl -fsS \
+    "${GRAFANA_URL}/api/datasources/proxy/uid/Jaeger/api/traces/${trace_id}" \
+    | jq -e --arg trace_id "${trace_id}" --argjson message_count "${expected_message_count}" '
+        .data[]
+        | select(.traceID == $trace_id)
+        | select((.spans | length) >= ($message_count + 1))
+      ' >/dev/null
+}
+
 source_ros_setup() {
   [ -f /opt/ros/noetic/setup.bash ] || fail "missing ROS Noetic setup file"
   set +u
@@ -168,6 +197,7 @@ manifest_output="$(
   rosrun ros_opentelemetry_examples bag_topic_replayer.py \
     --bag "${BAG_PATH}" \
     --topic "${BAG_TOPIC}" \
+    --limit "${REPLAY_LIMIT}" \
     --manifest "${ROOT_DIR}/.ros/bag-replay-status_base_status-latest.json" \
     >"${ROOT_DIR}/.ros/bag_topic_replayer.log" 2>&1
   tail -n 1 "${ROOT_DIR}/.ros/bag_topic_replayer.log"
@@ -223,6 +253,7 @@ fi
 if rosrun ros_opentelemetry_examples bag_topic_replayer.py \
   --bag "${BAG_PATH}" \
   --topic "${missing_topic}" \
+  --limit "${REPLAY_LIMIT}" \
   --manifest "${ROOT_DIR}/.ros/bag-replay-missing-topic.json" \
   >"${ROOT_DIR}/.ros/bag_topic_replayer_missing_topic.log" 2>&1
 then
@@ -264,4 +295,20 @@ curl -fsSG \
     ' >/dev/null \
   || fail "missing Jaeger bag replay trace ${root_trace_id}"
 
-echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} replay_duration_seconds=${after_duration} processing_latency_seconds=${after_processing_latency} failure_count=${after_missing_failures}"
+grafana_count="$(grafana_prometheus_count)"
+if ! python3 - <<PY
+observed = float("${grafana_count}")
+expected = int("${message_count}")
+raise SystemExit(0 if observed >= expected else 1)
+PY
+then
+  fail "missing Grafana Prometheus datasource replay metric evidence: count=${grafana_count} expected=${message_count}"
+fi
+
+grafana_loki_has_replay_log "${root_trace_id}" "${first_payload_hash}" \
+  || fail "missing Grafana Loki datasource replay log evidence for trace ${root_trace_id}"
+
+grafana_jaeger_has_replay_trace "${root_trace_id}" "${message_count}" \
+  || fail "missing Grafana Jaeger datasource replay trace evidence ${root_trace_id}"
+
+echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} replay_duration_seconds=${after_duration} processing_latency_seconds=${after_processing_latency} failure_count=${after_missing_failures} grafana_prometheus_count=${grafana_count}"

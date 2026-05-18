@@ -254,9 +254,9 @@
         "Confirm it queries Jaeger, Loki, Prometheus, and Grafana for replay evidence.",
         "Confirm it exits 0 only when all required telemetry signals are present."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:00:52Z",
       "last_error": null
     },
     {

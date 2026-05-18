@@ -256,6 +256,239 @@ class _JaegerLikeOtlpEndpoint:
             return json.loads(response.read().decode("utf-8"))
 
 
+class _ReplayVerificationStack:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.grafana_proxy_paths = []
+        self.prometheus_queries = []
+        self.loki_queries = []
+        self.jaeger_queries = []
+        self._missing_failure_queries = 0
+        stack = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.path.startswith("/api/datasources/proxy/uid/"):
+                    stack.grafana_proxy_paths.append(self.path)
+                    proxied_path = self.path.split("/api/datasources/proxy/uid/", 1)[1]
+                    _uid, proxied_path = proxied_path.split("/", 1)
+                    self.path = "/" + proxied_path
+
+                if self.path == "/api/health":
+                    self._json({"database": "ok"})
+                    return
+                if self.path in {"/-/ready", "/ready"}:
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ready")
+                    return
+                if self.path.startswith("/api/services"):
+                    self._json({"data": ["ros1_otel_bag_replayer"]})
+                    return
+                if self.path.startswith("/api/v1/query"):
+                    parsed = urlparse(self.path)
+                    query = parse_qs(parsed.query).get("query", [""])[0]
+                    stack.prometheus_queries.append(query)
+                    self._json(stack._prometheus_payload(query))
+                    return
+                if self.path.startswith("/loki/api/v1/query_range"):
+                    parsed = urlparse(self.path)
+                    query = parse_qs(parsed.query).get("query", [""])[0]
+                    stack.loki_queries.append(query)
+                    self._json(
+                        {
+                            "status": "success",
+                            "data": {
+                                "resultType": "streams",
+                                "result": [{"stream": {}, "values": [["1", "{}"]]}],
+                            },
+                        }
+                    )
+                    return
+                if self.path.startswith("/api/traces"):
+                    self._json(stack._jaeger_payload(self.path))
+                    return
+                self.send_error(404)
+
+            def _json(self, payload):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode("utf-8"))
+
+            def log_message(self, _format, *_args):
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        self._thread = threading.Thread(target=self._server.serve_forever)
+        self._thread.daemon = True
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+        return False
+
+    def _manifest(self):
+        manifest = self.root / ".ros/bag-replay-status_base_status-latest.json"
+        if not manifest.exists():
+            return {"root_trace_id": "0" * 32, "message_count": 10}
+        with manifest.open(encoding="utf-8") as manifest_file:
+            return json.load(manifest_file)
+
+    def _prometheus_payload(self, query):
+        value = "0"
+        if "rosbag_replay_messages" in query:
+            value = "10"
+        elif "rosbag_replay_duration" in query:
+            value = "1.5"
+        elif "rosbag_replay_processing_latency" in query:
+            value = "0.01"
+        elif "rosbag_replay_failures" in query and "/status/not_base_status" in query:
+            self._missing_failure_queries += 1
+            value = "1" if self._missing_failure_queries > 1 else "0"
+
+        return {
+            "status": "success",
+            "data": {
+                "resultType": "vector",
+                "result": [{"metric": {}, "value": [1, value]}],
+            },
+        }
+
+    def _jaeger_payload(self, path):
+        manifest = self._manifest()
+        trace_id = manifest["root_trace_id"]
+        message_count = int(manifest["message_count"])
+        spans = [
+            {"traceID": trace_id, "spanID": f"{index + 1:016x}"}
+            for index in range(message_count + 1)
+        ]
+        self.jaeger_queries.append(path)
+        return {"data": [{"traceID": trace_id, "spans": spans}]}
+
+
+def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
+    root = _workspace_root()
+    script = root / "scripts/verify_bag_topic_replay.sh"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        temp_path = Path(temp_dir)
+        bin_dir = temp_path / "bin"
+        fake_catkin_ws = temp_path / "catkin_ws"
+        bin_dir.mkdir()
+        (fake_catkin_ws / "src").mkdir(parents=True)
+        (fake_catkin_ws / "devel/bin").mkdir(parents=True)
+        calls = temp_path / "rosrun-calls.log"
+
+        (bin_dir / "catkin").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+        (bin_dir / "roscore").write_text("#!/usr/bin/env bash\nsleep 60\n", encoding="utf-8")
+        (bin_dir / "rosservice").write_text(
+            "#!/usr/bin/env bash\nprintf '/rosout/get_loggers\\n'\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "rostopic").write_text(
+            "#!/usr/bin/env bash\nprintf '/telemetry_bag/status/base_status\\n'\n",
+            encoding="utf-8",
+        )
+        (bin_dir / "rosrun").write_text(
+            f"""#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "{calls}"
+if [ "$2" = "bag_topic_subscriber" ]; then
+  sleep 60
+fi
+if [ "$2" = "bag_topic_replayer.py" ]; then
+  exec "{root}/catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py" "${{@:3}}"
+fi
+exit 1
+""",
+            encoding="utf-8",
+        )
+        for command in bin_dir.iterdir():
+            command.chmod(0o755)
+            (fake_catkin_ws / "devel/bin" / command.name).symlink_to(command)
+        bash_env = temp_path / "bash-env.sh"
+        bash_env.write_text(
+            f"""catkin() {{ return 0; }}
+rosservice() {{ printf '/rosout/get_loggers\\n'; }}
+rostopic() {{ printf '/telemetry_bag/status/base_status\\n'; }}
+roscore() {{ sleep 60; }}
+rosrun() {{
+  printf '%s\\n' "$*" >> "{calls}"
+  if [ "$2" = "bag_topic_subscriber" ]; then
+    sleep 60
+  fi
+  if [ "$2" = "bag_topic_replayer.py" ]; then
+    "{root}/catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py" "${{@:3}}"
+    return $?
+  fi
+  return 1
+}}
+setsid() {{ "$@"; }}
+""",
+            encoding="utf-8",
+        )
+        (fake_catkin_ws / "devel/setup.bash").write_text(
+            f"export PATH={bin_dir}:{fake_catkin_ws / 'devel/bin'}:$PATH\n",
+            encoding="utf-8",
+        )
+
+        env = os.environ.copy()
+        env["BASH_ENV"] = str(bash_env)
+        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+        env["CATKIN_WS"] = str(fake_catkin_ws)
+        env["BAG_PATH"] = str(bag)
+        env["BAG_TOPIC"] = "/status/base_status"
+        env["REPLAY_LIMIT"] = "10"
+        env["JAEGER_URL"] = stack.url
+        env["PROMETHEUS_URL"] = stack.url
+        env["LOKI_URL"] = stack.url
+        env["GRAFANA_URL"] = stack.url
+        env["ROS1_OTEL_ROOT"] = str(root)
+        env["OTEL_SDK_DISABLED"] = "true"
+        env["PYTHONPATH"] = os.pathsep.join(
+            [
+                str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+                str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+                env.get("PYTHONPATH", ""),
+            ]
+        )
+
+        result = subprocess.run(
+            [str(script)],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=45,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "Bag topic replay verified" in result.stdout
+
+        rosrun_calls = calls.read_text(encoding="utf-8")
+        assert f"--bag {bag}" in rosrun_calls
+        assert "--topic /status/base_status" in rosrun_calls
+        assert "--limit 10" in rosrun_calls
+        assert "/api/datasources/proxy/uid/Prometheus/" in "\n".join(
+            stack.grafana_proxy_paths
+        )
+        assert "/api/datasources/proxy/uid/Loki/" in "\n".join(
+            stack.grafana_proxy_paths
+        )
+        assert "/api/datasources/proxy/uid/Jaeger/" in "\n".join(
+            stack.grafana_proxy_paths
+        )
+
+
 def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
