@@ -33,3 +33,8 @@
   git_sha: de13b02
   notes: Acceptance test covers missing bag path non-zero exit with clean stderr naming the path, no stdout telemetry output, no manifest creation, and default bag success. Verified focused catkin test, full catkin build --catkin-make-args run_tests, catkin_test_results build, and ./init.sh --check.
 ---
+[2026-05-18T11:50:41Z] [coding_agent] [F003] Validated configured Base Status Topic before replay processing.
+  files_changed: catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: 2a7d5c7
+  notes: Acceptance test runs default bag with /status/base_status, confirms message processing starts, then runs a nonexistent configured topic and verifies non-zero exit, missing-topic stderr, no stdout processing logs, and no manifest. Verified focused catkin test, full catkin build --catkin-make-args run_tests, catkin_test_results build, and ./init.sh --check.
+---

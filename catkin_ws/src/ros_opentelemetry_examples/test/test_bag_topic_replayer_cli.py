@@ -192,3 +192,111 @@ def test_bag_topic_replayer_validates_configured_base_status_topic_before_proces
         assert "Traceback" not in missing_result.stderr
         assert missing_result.stdout == ""
         assert not missing_manifest.exists()
+
+
+def test_bag_topic_replayer_does_not_fallback_to_misspelled_base_status_topic():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "rosbag.py").write_text(
+            """
+class Bag:
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def get_type_and_topic_info(self):
+        return None, {"/staus/base_status": object()}
+
+    def read_messages(self, topics=None, raw=False):
+        raise AssertionError("replayer must not read misspelled fallback topic")
+""",
+            encoding="utf-8",
+        )
+        (fake_modules / "ros_opentelemetry_py.py").write_text(
+            """
+class _SpanContext:
+    is_valid = False
+
+class _Span:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def set_attribute(self, name, value):
+        pass
+
+    def get_span_context(self):
+        return _SpanContext()
+
+class _Tracer:
+    def start_as_current_span(self, name):
+        return _Span()
+
+def setup_tracer(name):
+    print("OTEL_CALL setup_tracer")
+
+def record_node_heartbeat(name):
+    print("OTEL_CALL record_node_heartbeat")
+
+def get_tracer(name):
+    print("OTEL_CALL get_tracer")
+    return _Tracer()
+
+def emit_log(message):
+    print("OTEL_CALL emit_log")
+
+def force_flush():
+    print("OTEL_CALL force_flush")
+""",
+            encoding="utf-8",
+        )
+        bag = Path(temp_dir) / "typo-only-base-status.bag"
+        bag.write_bytes(b"not a real bag; fake rosbag module supplies topic listing")
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = (
+            str(fake_modules)
+            + os.pathsep
+            + env.get("PYTHONPATH", "")
+        )
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--topic",
+                "/status/base_status",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert result.returncode != 0
+        assert "configured base status topic" in result.stderr
+        assert "/status/base_status" in result.stderr
+        assert "/staus/base_status" not in result.stderr
+        assert "OTEL_CALL" not in result.stdout
+        assert "Traceback" not in result.stderr
+        assert not manifest.exists()

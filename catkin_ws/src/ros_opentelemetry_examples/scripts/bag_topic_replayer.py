@@ -86,8 +86,6 @@ def main(argv=None) -> int:
         print(f"invalid rosbag path: {bag_path}", file=sys.stderr)
         return 2
 
-    otel.setup_tracer("ros1_otel_bag_replayer")
-    otel.record_node_heartbeat("ros1_otel_bag_replayer")
     instrumented_topic = instrumented_topic_for(args.topic)
 
     limit = None if args.all else DEFAULT_LIMIT
@@ -98,22 +96,23 @@ def main(argv=None) -> int:
     previous_stamp = None
     root_trace_id = ""
 
-    tracer = otel.get_tracer("ros1_otel_bag_replayer")
-    with tracer.start_as_current_span("bag replay topic") as root_span:
-        root_span.set_attribute("original_topic", args.topic)
-        root_span.set_attribute("instrumented_topic", instrumented_topic)
-        root_span.set_attribute("bag_path", bag_path)
-        root_span.set_attribute("replay_mode", replay_mode)
-        root_trace_id = current_trace_id()
+    with rosbag.Bag(bag_path) as bag:
+        if not bag_contains_topic(bag, args.topic):
+            print(
+                f"configured base status topic not found in bag: {args.topic}",
+                file=sys.stderr,
+            )
+            return 1
 
-        with rosbag.Bag(bag_path) as bag:
-            if not bag_contains_topic(bag, args.topic):
-                print(
-                    f"configured base status topic not found in bag: {args.topic}",
-                    file=sys.stderr,
-                )
-                return 1
-
+        otel.setup_tracer("ros1_otel_bag_replayer")
+        otel.record_node_heartbeat("ros1_otel_bag_replayer")
+        tracer = otel.get_tracer("ros1_otel_bag_replayer")
+        with tracer.start_as_current_span("bag replay topic") as root_span:
+            root_span.set_attribute("original_topic", args.topic)
+            root_span.set_attribute("instrumented_topic", instrumented_topic)
+            root_span.set_attribute("bag_path", bag_path)
+            root_span.set_attribute("replay_mode", replay_mode)
+            root_trace_id = current_trace_id()
             for bag_index, (_topic, raw_message, stamp) in enumerate(
                 bag.read_messages(topics=[args.topic], raw=True)
             ):
