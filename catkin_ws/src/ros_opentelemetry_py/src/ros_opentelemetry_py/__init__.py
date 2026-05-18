@@ -21,9 +21,13 @@ _tracer = None
 _meter_provider = None
 _component_name = "ros1_otel"
 _request_counter = None
+_bag_topic_counter = None
 _latency_gauge = None
+_bag_topic_latency_gauge = None
 _last_latency: Dict[str, float] = {}
+_last_bag_topic_latency: Dict[str, float] = {}
 _heartbeat: Dict[str, float] = {}
+_bag_topic_counts: Dict[str, int] = {}
 
 
 def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
@@ -37,7 +41,8 @@ def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
 
 
 def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> None:
-    global _tracer, _meter_provider, _component_name, _request_counter, _latency_gauge
+    global _tracer, _meter_provider, _component_name, _request_counter, _bag_topic_counter
+    global _latency_gauge, _bag_topic_latency_gauge
     _component_name = component_name
 
     resource = Resource.create(
@@ -64,12 +69,29 @@ def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> No
         metrics.set_meter_provider(_meter_provider)
         meter = metrics.get_meter(component_name)
         _request_counter = meter.create_counter("ros_service_requests")
+        _bag_topic_counter = meter.create_counter("ros_bag_topic_messages")
         _latency_gauge = meter.create_observable_gauge(
             "ros_service_latency_seconds",
             callbacks=[
                 lambda _options: [
                     metrics.Observation(value, {"service": service})
                     for service, value in _last_latency.items()
+                ]
+            ],
+            unit="s",
+        )
+        _bag_topic_latency_gauge = meter.create_observable_gauge(
+            "ros_bag_topic_latency_seconds",
+            callbacks=[
+                lambda _options: [
+                    metrics.Observation(
+                        value,
+                        {
+                            "original_topic": key.split("\x1f", 1)[0],
+                            "instrumented_topic": key.split("\x1f", 1)[1],
+                        },
+                    )
+                    for key, value in _last_bag_topic_latency.items()
                 ]
             ],
             unit="s",
@@ -178,6 +200,29 @@ def record_service_latency(service: str, latency_seconds: float) -> None:
 
 def record_node_heartbeat(node: str) -> None:
     _heartbeat[node] = time.time()
+
+
+def record_bag_topic_message(
+    original_topic: str, instrumented_topic: str, status: str
+) -> None:
+    key = "\x1f".join([original_topic, instrumented_topic, status])
+    _bag_topic_counts[key] = _bag_topic_counts.get(key, 0) + 1
+    if _bag_topic_counter is not None:
+        _bag_topic_counter.add(
+            1,
+            {
+                "original_topic": original_topic,
+                "instrumented_topic": instrumented_topic,
+                "status": status,
+            },
+        )
+
+
+def record_bag_topic_latency(
+    original_topic: str, instrumented_topic: str, latency_seconds: float
+) -> None:
+    key = "\x1f".join([original_topic, instrumented_topic])
+    _last_bag_topic_latency[key] = latency_seconds
 
 
 def force_flush() -> None:

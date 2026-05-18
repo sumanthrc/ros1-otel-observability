@@ -300,3 +300,114 @@ def force_flush():
         assert "OTEL_CALL" not in result.stdout
         assert "Traceback" not in result.stderr
         assert not manifest.exists()
+
+
+def test_bounded_replay_processes_requested_base_status_message_count():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "ros_opentelemetry_py.py").write_text(
+            """
+_span_stack = []
+_message_count = 0
+
+class _Span:
+    def __init__(self, name):
+        self.name = name
+
+    def __enter__(self):
+        _span_stack.append(self.name)
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        print("JAEGER_SPAN " + self.name)
+        _span_stack.pop()
+        return False
+
+    def set_attribute(self, name, value):
+        pass
+
+class _Tracer:
+    def start_as_current_span(self, name):
+        return _Span(name)
+
+def setup_tracer(name):
+    pass
+
+def record_node_heartbeat(name):
+    pass
+
+def get_tracer(name):
+    return _Tracer()
+
+def emit_log(message):
+    pass
+
+def record_bag_topic_message(original_topic, instrumented_topic, status):
+    global _message_count
+    _message_count += 1
+    print(
+        "PROMETHEUS_MESSAGES "
+        + original_topic
+        + " "
+        + instrumented_topic
+        + " "
+        + status
+        + " "
+        + str(_message_count)
+    )
+
+def record_bag_topic_latency(original_topic, instrumented_topic, latency_seconds):
+    print("PROMETHEUS_LATENCY " + str(latency_seconds))
+
+def force_flush():
+    pass
+""",
+            encoding="utf-8",
+        )
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = (
+            str(fake_modules)
+            + os.pathsep
+            + env.get("PYTHONPATH", "")
+        )
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "4",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        assert replay_manifest["original_topic"] == "/status/base_status"
+        assert replay_manifest["message_count"] == 4
+        assert len(replay_manifest["messages"]) == 4
+        assert result.stdout.count("JAEGER_SPAN bag replay publish message") == 4
+        assert result.stdout.count("PROMETHEUS_LATENCY ") == 4
+        assert (
+            "PROMETHEUS_MESSAGES /status/base_status "
+            "/telemetry_bag/status/base_status ok 4"
+        ) in result.stdout

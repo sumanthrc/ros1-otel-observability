@@ -44,6 +44,12 @@ def parse_args(argv):
     parser.add_argument("--topic", default="/status/base_status", help="Original bag topic to replay.")
     parser.add_argument("--all", action="store_true", help="Replay all messages instead of the first 10.")
     parser.add_argument(
+        "--limit",
+        type=int,
+        default=DEFAULT_LIMIT,
+        help="Maximum number of selected topic messages to process.",
+    )
+    parser.add_argument(
         "--preserve-timing",
         action="store_true",
         help="Sleep between messages using original bag timestamp deltas.",
@@ -81,6 +87,9 @@ def emit_replay_log(message: str, **fields) -> None:
 
 def main(argv=None) -> int:
     args = parse_args(argv or sys.argv[1:])
+    if args.limit < 1:
+        print(f"message limit must be positive: {args.limit}", file=sys.stderr)
+        return 2
     bag_path = os.path.abspath(args.bag)
     if not os.path.isfile(bag_path):
         print(f"invalid rosbag path: {bag_path}", file=sys.stderr)
@@ -88,8 +97,8 @@ def main(argv=None) -> int:
 
     instrumented_topic = instrumented_topic_for(args.topic)
 
-    limit = None if args.all else DEFAULT_LIMIT
-    replay_mode = "all" if args.all else "first_10"
+    limit = None if args.all else args.limit
+    replay_mode = "all" if args.all else f"first_{args.limit}"
     messages = []
     first_stamp = None
     last_stamp = None
@@ -122,6 +131,7 @@ def main(argv=None) -> int:
                     sleep_seconds = max(0.0, bag_time_to_float(stamp) - previous_stamp)
                     time.sleep(sleep_seconds)
                 previous_stamp = bag_time_to_float(stamp)
+                processing_started = time.monotonic()
                 message_type, serialized_payload, message_md5 = raw_message[:3]
                 message_payload_hash = payload_hash(serialized_payload)
                 if first_stamp is None:
@@ -150,6 +160,14 @@ def main(argv=None) -> int:
                             "bag_stamp": bag_time_to_float(stamp),
                             "payload_hash": message_payload_hash,
                         }
+                    )
+                    otel.record_bag_topic_message(
+                        args.topic, instrumented_topic, "ok"
+                    )
+                    otel.record_bag_topic_latency(
+                        args.topic,
+                        instrumented_topic,
+                        time.monotonic() - processing_started,
                     )
 
     if not messages:
