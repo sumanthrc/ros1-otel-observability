@@ -158,9 +158,9 @@
         "Confirm labels identify the configured bag and base status topic.",
         "Confirm the observed count is at least the replay manifest message count for that run."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:23:52Z",
       "last_error": null
     },
     {

@@ -13,6 +13,9 @@ from urllib import request
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
     ExportTraceServiceRequest,
 )
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import (
+    ExportMetricsServiceRequest,
+)
 
 
 def _workspace_root() -> Path:
@@ -27,6 +30,7 @@ class _JaegerLikeOtlpEndpoint:
     def __init__(self):
         self._spans = []
         self._logs = []
+        self._metrics = []
         endpoint = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -37,6 +41,10 @@ class _JaegerLikeOtlpEndpoint:
                     export = ExportTraceServiceRequest()
                     export.ParseFromString(body)
                     endpoint._record_trace_export(export)
+                if self.path.endswith("/v1/metrics"):
+                    export = ExportMetricsServiceRequest()
+                    export.ParseFromString(body)
+                    endpoint._record_metric_export(export)
                 if self.path.endswith("/v1/logs"):
                     endpoint._record_log_export(json.loads(body.decode("utf-8")))
                 self.send_response(200)
@@ -65,6 +73,22 @@ class _JaegerLikeOtlpEndpoint:
                         "data": {
                             "resultType": "streams",
                             "result": [{"stream": {}, "values": values}] if values else [],
+                        },
+                    }
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps(payload).encode("utf-8"))
+                    return
+                if self.path.startswith("/api/v1/query"):
+                    parsed = urlparse(self.path)
+                    query = parse_qs(parsed.query).get("query", [""])[0]
+                    results = endpoint._prometheus_results(query)
+                    payload = {
+                        "status": "success",
+                        "data": {
+                            "resultType": "vector",
+                            "result": results,
                         },
                     }
                     self.send_response(200)
@@ -150,6 +174,65 @@ class _JaegerLikeOtlpEndpoint:
                         parsed_line["spanId"] = log_record["spanId"]
                     self._logs.append(parsed_line)
 
+    def _record_metric_export(self, export):
+        for resource_metric in export.resource_metrics:
+            for scope_metric in resource_metric.scope_metrics:
+                for metric in scope_metric.metrics:
+                    data = metric.WhichOneof("data")
+                    if data != "sum":
+                        continue
+                    for point in metric.sum.data_points:
+                        self._metrics.append(
+                            {
+                                "name": metric.name,
+                                "labels": {
+                                    attribute.key: _attribute_value(attribute.value)
+                                    for attribute in point.attributes
+                                },
+                                "value": point.as_int
+                                if point.HasField("as_int")
+                                else point.as_double,
+                            }
+                        )
+
+    def _prometheus_results(self, query):
+        metric_name = query.split("{", 1)[0]
+        match_labels = {}
+        if "{" in query and "}" in query:
+            label_filter = query.split("{", 1)[1].split("}", 1)[0]
+            for item in label_filter.split(","):
+                if not item or "=" not in item:
+                    continue
+                key, value = item.split("=", 1)
+                match_labels[key.strip()] = value.strip().strip('"')
+        latest_by_series = {}
+        for metric in self._metrics:
+            exported_names = {
+                metric["name"],
+                f"{metric['name']}_total",
+                f"ros1_otel_{metric['name']}",
+                f"ros1_otel_{metric['name']}_total",
+            }
+            if metric_name not in exported_names:
+                continue
+            if any(
+                str(metric["labels"].get(key)) != value
+                for key, value in match_labels.items()
+            ):
+                continue
+            series_key = tuple(sorted(metric["labels"].items()))
+            latest_by_series[series_key] = (
+                {
+                    "__name__": metric_name,
+                    **metric["labels"],
+                },
+                metric["value"],
+            )
+        return [
+            {"metric": labels, "value": [1, str(value)]}
+            for labels, value in latest_by_series.values()
+        ]
+
     def trace(self, trace_id):
         with request.urlopen(f"{self.url}/api/traces/{trace_id}", timeout=5) as response:
             return json.loads(response.read().decode("utf-8"))
@@ -158,6 +241,13 @@ class _JaegerLikeOtlpEndpoint:
         query = request.quote(f'{{service_name="ros1_otel_bag_replayer"}} trace_id="{trace_id}"')
         with request.urlopen(
             f"{self.url}/loki/api/v1/query_range?query={query}", timeout=5
+        ) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    def prometheus_query(self, query):
+        encoded_query = request.quote(query)
+        with request.urlopen(
+            f"{self.url}/api/v1/query?query={encoded_query}", timeout=5
         ) as response:
             return json.loads(response.read().decode("utf-8"))
 
@@ -499,11 +589,13 @@ def get_tracer(name):
 def emit_log(message):
     pass
 
-def record_bag_topic_message(original_topic, instrumented_topic, status):
+def record_bag_topic_message(bag_path, original_topic, instrumented_topic, status):
     global _message_count
     _message_count += 1
     print(
         "PROMETHEUS_MESSAGES "
+        + bag_path
+        + " "
         + original_topic
         + " "
         + instrumented_topic
@@ -556,7 +648,9 @@ def force_flush():
         assert result.stdout.count("JAEGER_SPAN bag replay publish message") == 4
         assert result.stdout.count("PROMETHEUS_LATENCY ") == 4
         assert (
-            "PROMETHEUS_MESSAGES /status/base_status "
+            "PROMETHEUS_MESSAGES "
+            + str(bag)
+            + " /status/base_status "
             "/telemetry_bag/status/base_status ok 4"
         ) in result.stdout
 
@@ -625,6 +719,69 @@ def test_bounded_replay_creates_one_jaeger_root_trace_with_message_children():
         assert {
             span["references"][0]["spanID"] for span in message_spans
         } == {root_spans[0]["spanID"]}
+
+
+def test_prometheus_exposes_total_processed_replay_message_count():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        query = (
+            'ros1_otel_rosbag_replay_messages_total{'
+            f'bag_path="{replay_manifest["bag_path"]}",'
+            f'original_topic="{replay_manifest["original_topic"]}",'
+            f'instrumented_topic="{replay_manifest["instrumented_topic"]}",'
+            'status="ok"}'
+        )
+        response = telemetry.prometheus_query(query)
+        results = response["data"]["result"]
+
+        assert len(results) == 1
+        metric = results[0]["metric"]
+        assert metric["bag_path"] == replay_manifest["bag_path"]
+        assert metric["original_topic"] == "/status/base_status"
+        assert metric["instrumented_topic"] == "/telemetry_bag/status/base_status"
+        assert float(results[0]["value"][1]) >= replay_manifest["message_count"] == 3
 
 
 def _attribute_value(value):

@@ -79,7 +79,7 @@ jaeger_ready() {
 
 prometheus_count() {
   curl -fsSG \
-    --data-urlencode "query=ros1_otel_ros_bag_topic_messages_total{original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
+    --data-urlencode "query=ros1_otel_rosbag_replay_messages_total{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\",status=\"ok\"}" \
     "${PROMETHEUS_URL}/api/v1/query" \
     | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
 }
@@ -167,7 +167,7 @@ expected = int("${message_count}")
 raise SystemExit(0 if observed >= expected else 1)
 PY
 then
-  fail "Prometheus bag message count ${after_count} is less than manifest message_count ${message_count} (before=${before_count})"
+  fail "Prometheus rosbag replay message count ${after_count} is less than manifest message_count ${message_count} (before=${before_count})"
 fi
 
 curl -fsSG \

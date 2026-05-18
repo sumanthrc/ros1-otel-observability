@@ -216,7 +216,7 @@ To verify an individual manifest message, add its `payload_hash`:
 In Prometheus or Grafana Explore with the Prometheus datasource, query:
 
 ```promql
-ros1_otel_ros_bag_topic_messages_total{original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status"}
+ros1_otel_rosbag_replay_messages_total{bag_path="/workspace/ros1-otel/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag",original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status",status="ok"}
 ```
 
 ```promql

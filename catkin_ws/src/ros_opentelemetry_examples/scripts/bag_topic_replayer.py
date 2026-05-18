@@ -176,7 +176,7 @@ def main(argv=None) -> int:
                         }
                     )
                     otel.record_bag_topic_message(
-                        args.topic, instrumented_topic, "ok"
+                        bag_path, args.topic, instrumented_topic, "ok"
                     )
                     processing_latency_seconds = time.monotonic() - processing_started
                     span.set_attribute(

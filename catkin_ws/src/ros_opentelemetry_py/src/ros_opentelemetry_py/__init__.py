@@ -69,7 +69,7 @@ def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> No
         metrics.set_meter_provider(_meter_provider)
         meter = metrics.get_meter(component_name)
         _request_counter = meter.create_counter("ros_service_requests")
-        _bag_topic_counter = meter.create_counter("ros_bag_topic_messages")
+        _bag_topic_counter = meter.create_counter("rosbag_replay_messages")
         _latency_gauge = meter.create_observable_gauge(
             "ros_service_latency_seconds",
             callbacks=[
@@ -204,14 +204,15 @@ def record_node_heartbeat(node: str) -> None:
 
 
 def record_bag_topic_message(
-    original_topic: str, instrumented_topic: str, status: str
+    bag_path: str, original_topic: str, instrumented_topic: str, status: str
 ) -> None:
-    key = "\x1f".join([original_topic, instrumented_topic, status])
+    key = "\x1f".join([bag_path, original_topic, instrumented_topic, status])
     _bag_topic_counts[key] = _bag_topic_counts.get(key, 0) + 1
     if _bag_topic_counter is not None:
         _bag_topic_counter.add(
             1,
             {
+                "bag_path": bag_path,
                 "original_topic": original_topic,
                 "instrumented_topic": instrumented_topic,
                 "status": status,
