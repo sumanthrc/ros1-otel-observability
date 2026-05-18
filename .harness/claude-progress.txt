@@ -245,3 +245,8 @@
   git_sha: 15834de
   notes: Acceptance test now runs the documented verifier with PROMETHEUS_URL=http://127.0.0.1:9 and asserts the non-zero failure message names missing Prometheus replay metric ros1_otel_rosbag_replay_messages_total; the normal documented verifier command and real scripts/verify_bag_topic_replay.sh pass with normal backend URLs. Removed the Prometheus readiness preflight and made Prometheus query helpers return missing evidence on connection or parse failure so metric-specific assertions own the failure message. Verified RED focused pytest, GREEN focused Prometheus pytest, sourced full replayer CLI pytest, pytest -q tests, catkin build --catkin-make-args run_tests from catkin_ws, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, ./init.sh --check, and scripts/verify_bag_topic_replay.sh.
 ---
+[2026-05-18T17:59:14Z] [coding_agent] [F030] Confirmed bounded exporter outage failure behavior.
+  files_changed: .harness/feature_list.json, .harness/claude-progress.txt
+  git_sha: pending
+  notes: Existing F030 acceptance test and implementation were present in the current tree. Verified the test fails for missing ROS import without the documented setup, then passes with ROS setup sourced and confirms a bounded unreachable collector replay exits non-zero in under 3 seconds, names the unreachable /v1/traces exporter path, avoids tracebacks, and writes no manifest. Verified focused F030 pytest, sourced full replayer CLI pytest, pytest -q tests, helper pytest, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
