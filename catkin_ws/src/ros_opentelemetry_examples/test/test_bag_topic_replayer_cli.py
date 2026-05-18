@@ -370,16 +370,21 @@ class _ReplayVerificationStack:
         jaeger_traces_available=True,
         loki_logs_available=True,
         prometheus_replay_metrics_available=True,
+        success_failure_metric_initially_missing=False,
     ):
         self.root = Path(root)
         self.jaeger_traces_available = jaeger_traces_available
         self.loki_logs_available = loki_logs_available
         self.prometheus_replay_metrics_available = prometheus_replay_metrics_available
+        self.success_failure_metric_initially_missing = (
+            success_failure_metric_initially_missing
+        )
         self.grafana_proxy_paths = []
         self.grafana_dashboard_paths = []
         self.prometheus_queries = []
         self.loki_queries = []
         self.jaeger_queries = []
+        self._success_failure_queries = 0
         self._missing_failure_queries = 0
         stack = self
 
@@ -515,6 +520,19 @@ class _ReplayVerificationStack:
         elif "rosbag_replay_failures" in query and "/status/not_base_status" in query:
             self._missing_failure_queries += 1
             value = "1" if self._missing_failure_queries > 1 else "0"
+        elif "rosbag_replay_failures" in query:
+            self._success_failure_queries += 1
+            if (
+                self.success_failure_metric_initially_missing
+                and self._success_failure_queries == 1
+            ):
+                return {
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [],
+                    },
+                }
 
         return {
             "status": "success",
@@ -724,9 +742,15 @@ def test_runtime_verification_docs_do_not_route_to_obsolete_service_demo_flow():
         "scripts/verify_telemetry_slice.sh",
         "ros1_otel_service_client",
         "ros1_otel_service_server",
+        "bag_topic_subscriber",
+        "topic_subscriber",
+        "topic_publisher.py",
         "ros_service_requests_total",
         "ros_service_latency_seconds",
+        "ros_topic_messages_total",
+        "ros_topic_latency_seconds",
         "/telemetry_echo",
+        "/telemetry_topic",
     )
 
     for path, text in docs.items():
@@ -759,6 +783,7 @@ def test_default_development_check_runs_bounded_rosbag_replay_verification():
             if call.startswith("ros_opentelemetry_examples ")
         }
         for obsolete_demo in (
+            "bag_topic_subscriber",
             "service_server",
             "service_client.py",
             "topic_subscriber",
@@ -807,6 +832,39 @@ def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
             stack.grafana_proxy_paths
         )
         assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
+
+
+def test_replay_verifier_does_not_start_legacy_topic_demo_nodes():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        invoked_nodes = {
+            call.split()[1]
+            for call in calls.read_text(encoding="utf-8").splitlines()
+            if call.startswith("ros_opentelemetry_examples ")
+        }
+        assert "bag_topic_replayer.py" in invoked_nodes
+        for obsolete_demo in (
+            "bag_topic_subscriber",
+            "topic_subscriber",
+            "topic_publisher.py",
+        ):
+            assert obsolete_demo not in invoked_nodes
+
+
+def test_replay_verifier_allows_initially_absent_zero_success_failure_metric():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(
+        root, success_failure_metric_initially_missing=True
+    ) as stack:
+        result, _calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "Bag topic replay verified" in result.stdout
 
 
 def test_replay_verifier_fails_when_jaeger_replay_trace_evidence_is_missing():

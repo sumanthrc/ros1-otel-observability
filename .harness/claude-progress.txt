@@ -180,3 +180,13 @@
   git_sha: pending
   notes: Acceptance test runs a bounded Rosbag Telemetry Replayer subprocess, opens the Replay Manifest, and confirms replay_status, failure_count, duration_seconds, and backend_query_hints for Jaeger, Loki, Prometheus, and Grafana evidence lookup. Manifest now records the replay result summary and query strings/API paths without requiring backend UI access. Verified RED focused pytest, GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T15:34:35Z] [coding_agent] [F032] Removed obsolete service demo verification directions from the runtime path.
+  files_changed: README.md, docs/verification.md, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: 65c292d
+  notes: Acceptance test asserts README.md and docs/verification.md document the rosbag replay verifier and no longer route users to service demo verification terms. Existing replay verifier subprocess tests confirm scripts/dev_check.sh and scripts/verify_bag_topic_replay.sh run the bounded rosbag replay path without service client or service server demo nodes. Verified RED focused pytest, GREEN focused pytest set, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, and ./init.sh --check.
+---
+[2026-05-18T15:47:44Z] [coding_agent] [F033] Removed obsolete topic demo nodes from the replay verification runtime path.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test runs the documented replay verifier and confirms only bag_topic_replayer.py is invoked, not bag_topic_subscriber, topic_subscriber, or topic_publisher.py. The verifier no longer starts roscore or bag_topic_subscriber, no longer requires rostopic/rosservice/setsid for that obsolete topic flow, and normalizes absent pre-run failure counters to zero while still requiring post-run telemetry evidence. Verified RED focused pytest, GREEN focused pytest set, scripts/verify_bag_topic_replay.sh against the observability stack, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, and ./init.sh --check.
+---

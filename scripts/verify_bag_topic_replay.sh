@@ -18,18 +18,6 @@ export ROS_MASTER_URI="${ROS_MASTER_URI:-http://localhost:11311}"
 export ROS1_OTEL_ROOT="${ROOT_DIR}"
 mkdir -p "${ROS_LOG_DIR}"
 
-PIDS=()
-
-cleanup() {
-  for pid in "${PIDS[@]:-}"; do
-    if kill -0 "${pid}" >/dev/null 2>&1; then
-      kill -- "-${pid}" >/dev/null 2>&1 || true
-      kill "${pid}" >/dev/null 2>&1 || true
-    fi
-  done
-}
-trap cleanup EXIT
-
 fail() {
   echo "verify_bag_topic_replay: $*" >&2
   exit 1
@@ -51,15 +39,6 @@ wait_until() {
     fi
     sleep 1
   done
-}
-
-ros_master_ready() {
-  rosservice list 2>/dev/null | grep -qx '/rosout/get_loggers'
-}
-
-topic_available() {
-  local topic_name="$1"
-  rostopic list 2>/dev/null | grep -qx "${topic_name}"
 }
 
 grafana_ready() {
@@ -179,11 +158,7 @@ source_catkin_setup() {
 source_ros_setup
 require_cmd curl
 require_cmd jq
-require_cmd roscore
 require_cmd rosrun
-require_cmd rosservice
-require_cmd rostopic
-require_cmd setsid
 
 [ -f "${BAG_PATH}" ] || fail "bag file not found: ${BAG_PATH}"
 
@@ -194,9 +169,6 @@ else
 fi
 
 source_catkin_setup
-
-pkill -f '/opt/ros/noetic/bin/rosmaster --core -p 11311' >/dev/null 2>&1 || true
-pkill -x bag_topic_subscriber >/dev/null 2>&1 || true
 
 wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
 wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
@@ -210,15 +182,13 @@ missing_topic="/status/not_base_status"
 missing_instrumented_topic="/telemetry_bag/status/not_base_status"
 before_missing_failures="$(prometheus_failure_count "${missing_topic}" "${missing_instrumented_topic}")"
 
-setsid roscore >"${ROOT_DIR}/.ros/bag_roscore.log" 2>&1 &
-PIDS+=("$!")
-wait_until "roscore" 30 ros_master_ready
+if [ "${before_success_failures}" = "__missing__" ]; then
+  before_success_failures="0"
+fi
 
-setsid rosrun ros_opentelemetry_examples bag_topic_subscriber \
-  _instrumented_topic:="${INSTRUMENTED_TOPIC}" \
-  >"${ROOT_DIR}/.ros/bag_topic_subscriber.log" 2>&1 &
-PIDS+=("$!")
-wait_until "bag telemetry topic" 30 topic_available "${INSTRUMENTED_TOPIC}"
+if [ "${before_missing_failures}" = "__missing__" ]; then
+  before_missing_failures="0"
+fi
 
 rosrun ros_opentelemetry_examples bag_topic_replayer.py \
   --bag "${BAG_PATH}" \

@@ -510,9 +510,9 @@
         "Confirm README or verification docs no longer direct users to service demo verification for the target path.",
         "Confirm rosbag replay functionality still passes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T15:34:35Z",
       "last_error": null
     },
     {
@@ -526,9 +526,9 @@
         "Confirm docs no longer present the legacy topic demo as the target verification path.",
         "Confirm rosbag replay functionality still passes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T15:47:44Z",
       "last_error": null
     },
     {
