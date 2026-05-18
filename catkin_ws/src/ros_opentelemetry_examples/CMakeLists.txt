@@ -106,6 +106,8 @@ catkin_install_python(
 )
 
 if(CATKIN_ENABLE_TESTING)
+  catkin_add_nosetests(test/test_bag_topic_replayer_cli.py)
+
   catkin_add_gtest(test_service_server
     test/test_service_server.cpp
   )

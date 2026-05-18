@@ -172,25 +172,26 @@ time() - ros1_otel_ros_node_heartbeat_unixtime{node="ros1_otel_action_server"}
 
 ## Rosbag Topic Replay
 
-Run the bag replay verifier from the workspace:
+Run the bag replayer from the workspace:
 
 ```bash
-scripts/verify_bag_topic_replay.sh
+source /opt/ros/noetic/setup.bash
+source catkin_ws/devel/setup.bash
+catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py \
+  --bag exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag \
+  --topic /status/base_status \
+  --manifest .ros/bag-replay-status_base_status-latest.json
 ```
 
-By default it replays the first 10 `/status/base_status` messages from:
+This is a plain executable invocation; it does not require `roscore`, `rosrun`, `rostopic`, or ROS topic subscribers. By default it replays the first 10 `/status/base_status` messages from:
 
 ```text
 exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag
 ```
 
-The source topic remains `/status/base_status`; telemetry is published on:
+The source topic remains `/status/base_status`; telemetry is emitted directly from the replay process rather than republishing base status messages to ROS.
 
-```text
-/telemetry_bag/status/base_status
-```
-
-The verifier writes the latest manifest to:
+The command writes the latest manifest to:
 
 ```text
 .ros/bag-replay-status_base_status-latest.json

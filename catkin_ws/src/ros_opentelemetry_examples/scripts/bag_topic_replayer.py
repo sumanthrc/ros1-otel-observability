@@ -5,14 +5,13 @@ import json
 import os
 import sys
 import time
+import uuid
 
 import rosbag
-import rospy
 from opentelemetry import trace
 from opentelemetry.trace import format_span_id, format_trace_id
 
 import ros_opentelemetry_py as otel
-from ros_opentelemetry_examples.msg import BagTopicTelemetry
 
 
 DEFAULT_LIMIT = 10
@@ -53,26 +52,38 @@ def parse_args(argv):
     return parser.parse_args(argv)
 
 
+def current_trace_id() -> str:
+    span_context = trace.get_current_span().get_span_context()
+    if span_context.is_valid:
+        return format_trace_id(span_context.trace_id)
+    return uuid.uuid4().hex
+
+
+def emit_replay_log(message: str, **fields) -> None:
+    span_context = trace.get_current_span().get_span_context()
+    log_record = {"message": message, **fields}
+    if span_context.is_valid:
+        log_record["trace_id"] = format_trace_id(span_context.trace_id)
+        log_record["span_id"] = format_span_id(span_context.span_id)
+    print(json.dumps(log_record, sort_keys=True))
+    otlp_message = " ".join(
+        [message] + [f"{key}={value}" for key, value in fields.items()]
+    )
+    try:
+        otel.emit_log(otlp_message)
+    except Exception:
+        pass
+
+
 def main(argv=None) -> int:
     args = parse_args(argv or sys.argv[1:])
     bag_path = os.path.abspath(args.bag)
     if not os.path.exists(bag_path):
         raise FileNotFoundError(f"rosbag not found: {bag_path}")
 
-    rospy.init_node("ros1_otel_bag_replayer", anonymous=True)
     otel.setup_tracer("ros1_otel_bag_replayer")
     otel.record_node_heartbeat("ros1_otel_bag_replayer")
     instrumented_topic = instrumented_topic_for(args.topic)
-    publisher = rospy.Publisher(instrumented_topic, BagTopicTelemetry, queue_size=10)
-
-    deadline = time.monotonic() + 20.0
-    while publisher.get_num_connections() == 0 and time.monotonic() < deadline:
-        if rospy.is_shutdown():
-            return 1
-        rospy.sleep(0.1)
-    if publisher.get_num_connections() == 0:
-        rospy.logerr("No subscribers connected for %s", instrumented_topic)
-        return 1
 
     limit = None if args.all else DEFAULT_LIMIT
     replay_mode = "all" if args.all else "first_10"
@@ -88,8 +99,7 @@ def main(argv=None) -> int:
         root_span.set_attribute("instrumented_topic", instrumented_topic)
         root_span.set_attribute("bag_path", bag_path)
         root_span.set_attribute("replay_mode", replay_mode)
-        root_context = root_span.get_span_context()
-        root_trace_id = format_trace_id(root_context.trace_id)
+        root_trace_id = current_trace_id()
 
         with rosbag.Bag(bag_path) as bag:
             for bag_index, (_topic, raw_message, stamp) in enumerate(
@@ -99,7 +109,7 @@ def main(argv=None) -> int:
                     break
                 if args.preserve_timing and previous_stamp is not None:
                     sleep_seconds = max(0.0, bag_time_to_float(stamp) - previous_stamp)
-                    rospy.sleep(sleep_seconds)
+                    time.sleep(sleep_seconds)
                 previous_stamp = bag_time_to_float(stamp)
                 message_type, serialized_payload, message_md5 = raw_message[:3]
                 message_payload_hash = payload_hash(serialized_payload)
@@ -115,36 +125,13 @@ def main(argv=None) -> int:
                     span.set_attribute("message_type", message_type)
                     span.set_attribute("message_md5", message_md5)
                     span.set_attribute("payload_hash", message_payload_hash)
-                    telemetry_message = BagTopicTelemetry(
+                    emit_replay_log(
+                        "Bag topic message processed",
                         original_topic=args.topic,
                         instrumented_topic=instrumented_topic,
                         bag_index=bag_index,
-                        bag_stamp=stamp,
-                        message_type=message_type,
-                        message_md5=message_md5,
+                        bag_stamp=bag_time_to_float(stamp),
                         payload_hash=message_payload_hash,
-                        trace_metadata=otel.inject_trace_context(),
-                    )
-                    publisher.publish(telemetry_message)
-                    rospy.loginfo(
-                        "%sBag topic message published original_topic=%s instrumented_topic=%s bag_index=%d bag_stamp=%.9f payload_hash=%s",
-                        otel.trace_prefix(),
-                        args.topic,
-                        instrumented_topic,
-                        bag_index,
-                        bag_time_to_float(stamp),
-                        message_payload_hash,
-                    )
-                    otel.emit_log(
-                        "Bag topic message published original_topic={} "
-                        "instrumented_topic={} bag_index={} bag_stamp={:.9f} "
-                        "payload_hash={}".format(
-                            args.topic,
-                            instrumented_topic,
-                            bag_index,
-                            bag_time_to_float(stamp),
-                            message_payload_hash,
-                        )
                     )
                     messages.append(
                         {
@@ -155,7 +142,10 @@ def main(argv=None) -> int:
                     )
 
     if not messages:
-        rospy.logerr("No messages found for topic %s in %s", args.topic, bag_path)
+        print(
+            f"No messages found for topic {args.topic} in {bag_path}",
+            file=sys.stderr,
+        )
         return 1
 
     manifest = {
@@ -176,9 +166,11 @@ def main(argv=None) -> int:
     with open(manifest_path, "w", encoding="utf-8") as manifest_file:
         json.dump(manifest, manifest_file, indent=2, sort_keys=True)
         manifest_file.write("\n")
-    rospy.loginfo("Bag replay manifest written path=%s", manifest_path)
-    rospy.sleep(1.0)
-    otel.force_flush()
+    emit_replay_log("Bag replay manifest written", manifest_path=manifest_path)
+    try:
+        otel.force_flush()
+    except Exception:
+        pass
     print(manifest_path)
     return 0
 
