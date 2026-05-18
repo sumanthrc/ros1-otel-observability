@@ -558,9 +558,9 @@
         "Confirm `docs/reference/ros2-opentelemetry-notes.md` remains present.",
         "Confirm ROS 1 replay verification still passes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T16:01:29Z",
       "last_error": null
     },
     {

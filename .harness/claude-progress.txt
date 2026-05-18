@@ -195,3 +195,8 @@
   git_sha: pending
   notes: Acceptance test now covers the historical run note and rejects legacy action demo names, action metrics, and the obsolete telemetry-slice verifier from current runtime verification docs. The replay verifier acceptance test also confirms bag_topic_replayer.py runs without action_server or action_client.py. Updated the historical baseline page to point current reproduction at scripts/verify_bag_topic_replay.sh. Verified RED focused pytest, GREEN focused pytest, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/verify_bag_topic_replay.sh, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T16:01:29Z] [coding_agent] [F035] Removed vendored ROS 2 example tree while keeping ROS 2 reference notes.
+  files_changed: .gitmodules, ros2-otel-example-setup/ros-opentelemetry, tests/test_ros2_reference_tree.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test inspects the repository tree, confirms ros2-otel-example-setup is absent, confirms docs/reference/ros2-opentelemetry-notes.md remains present, and confirms the ROS 1 bag replay verifier entrypoint remains executable. Removed the ROS 2 example submodule and empty parent directory. Verified RED focused pytest, GREEN focused pytest, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/verify_bag_topic_replay.sh, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---

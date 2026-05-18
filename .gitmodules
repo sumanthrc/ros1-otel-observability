@@ -1,4 +1,0 @@
-[submodule "ros2-otel-example-setup/ros-opentelemetry"]
-	path = ros2-otel-example-setup/ros-opentelemetry
-	url = https://github.com/szobov/ros-opentelemetry.git
-	ignore = untracked
