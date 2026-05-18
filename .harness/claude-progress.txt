@@ -200,3 +200,8 @@
   git_sha: pending
   notes: Acceptance test inspects the repository tree, confirms ros2-otel-example-setup is absent, confirms docs/reference/ros2-opentelemetry-notes.md remains present, and confirms the ROS 1 bag replay verifier entrypoint remains executable. Removed the ROS 2 example submodule and empty parent directory. Verified RED focused pytest, GREEN focused pytest, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/verify_bag_topic_replay.sh, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T16:08:37Z] [coding_agent] [F036] Removed unused C++ telemetry helper code from the focused replay workspace.
+  files_changed: catkin_ws/src/ros_opentelemetry_cpp, catkin_ws/src/ros_opentelemetry_examples/CMakeLists.txt, catkin_ws/src/ros_opentelemetry_examples/package.xml, catkin_ws/src/ros_opentelemetry_examples/include, catkin_ws/src/ros_opentelemetry_examples/src, catkin_ws/src/ros_opentelemetry_examples/test/test_service_server.cpp, tests/test_focused_replay_workspace.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test inspects the catkin package set, confirms ros_opentelemetry_cpp and C++ example targets are absent from active catkin metadata, and confirms the replay verifier remains on bag_topic_replayer.py without depending on removed helper code. Removed the unused C++ helper package and C++ example targets/tests while preserving the Python rosbag replay path. Verified RED focused pytest, GREEN focused pytest, pytest -q tests, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/verify_bag_topic_replay.sh, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---

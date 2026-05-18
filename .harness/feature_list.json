@@ -574,9 +574,9 @@
         "Confirm no runtime verification path depends on the removed C++ helper.",
         "Confirm the replay verification loop still passes."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T16:08:37Z",
       "last_error": null
     },
     {
