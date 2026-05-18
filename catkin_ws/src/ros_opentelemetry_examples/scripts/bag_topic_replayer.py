@@ -356,20 +356,26 @@ def main(argv=None) -> int:
                     instrumented_topic,
                     replay_duration_seconds,
                 )
-            emit_replay_log(
-                "Bag replay completed",
-                event="replay-complete",
-                original_topic=args.topic,
-                instrumented_topic=instrumented_topic,
-                message_count=len(messages),
-            )
-
-    if not messages:
-        print(
-            f"No messages found for topic {args.topic} in {bag_path}",
-            file=sys.stderr,
-        )
-        return 1
+                emit_replay_log(
+                    "Bag replay completed",
+                    event="replay-complete",
+                    original_topic=args.topic,
+                    instrumented_topic=instrumented_topic,
+                    message_count=len(messages),
+                )
+            else:
+                root_span.set_attribute("replay.message_count", 0)
+                record_replay_failure(
+                    bag_path, args.topic, instrumented_topic, "validation"
+                )
+                emit_replay_log(
+                    "Bag replay failed: no selected messages processed",
+                    event="replay-failed",
+                    original_topic=args.topic,
+                    instrumented_topic=instrumented_topic,
+                    failure_type="validation",
+                    message_count=0,
+                )
 
     manifest = {
         "base_status_topic": args.topic,
@@ -410,6 +416,12 @@ def main(argv=None) -> int:
         otel.force_flush()
     except Exception:
         pass
+    if not messages:
+        print(
+            f"No messages found for topic {args.topic} in {bag_path}",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 
