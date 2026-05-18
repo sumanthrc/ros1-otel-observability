@@ -3,7 +3,14 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib import request
+
+from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import (
+    ExportTraceServiceRequest,
+)
 
 
 def _workspace_root() -> Path:
@@ -12,6 +19,84 @@ def _workspace_root() -> Path:
         if (parent / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag").exists():
             return parent
     raise AssertionError("workspace root not found")
+
+
+class _JaegerLikeOtlpEndpoint:
+    def __init__(self):
+        self._spans = []
+        endpoint = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length)
+                if self.path.endswith("/v1/traces"):
+                    export = ExportTraceServiceRequest()
+                    export.ParseFromString(body)
+                    endpoint._record_trace_export(export)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"{}")
+
+            def do_GET(self):
+                if not self.path.startswith("/api/traces/"):
+                    self.send_error(404)
+                    return
+                trace_id = self.path.rsplit("/", 1)[-1]
+                spans = [
+                    span for span in endpoint._spans if span["traceID"] == trace_id
+                ]
+                payload = {"data": [{"traceID": trace_id, "spans": spans}]}
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode("utf-8"))
+
+            def log_message(self, _format, *_args):
+                return
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self._server.server_port}"
+        self._thread = threading.Thread(target=self._server.serve_forever)
+        self._thread.daemon = True
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        self._server.shutdown()
+        self._server.server_close()
+        self._thread.join(timeout=5)
+        return False
+
+    def _record_trace_export(self, export):
+        for resource_spans in export.resource_spans:
+            for scope_spans in resource_spans.scope_spans:
+                for span in scope_spans.spans:
+                    trace_id = span.trace_id.hex()
+                    parent_span_id = span.parent_span_id.hex()
+                    references = []
+                    if parent_span_id:
+                        references.append(
+                            {
+                                "refType": "CHILD_OF",
+                                "traceID": trace_id,
+                                "spanID": parent_span_id,
+                            }
+                        )
+                    self._spans.append(
+                        {
+                            "traceID": trace_id,
+                            "spanID": span.span_id.hex(),
+                            "operationName": span.name,
+                            "references": references,
+                        }
+                    )
+
+    def trace(self, trace_id):
+        with request.urlopen(f"{self.url}/api/traces/{trace_id}", timeout=5) as response:
+            return json.loads(response.read().decode("utf-8"))
 
 
 def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():
@@ -411,3 +496,69 @@ def force_flush():
             "PROMETHEUS_MESSAGES /status/base_status "
             "/telemetry_bag/status/base_status ok 4"
         ) in result.stdout
+
+
+def test_bounded_replay_creates_one_jaeger_root_trace_with_message_children():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as jaeger:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = jaeger.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{jaeger.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{jaeger.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{jaeger.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        trace = jaeger.trace(replay_manifest["root_trace_id"])
+        spans = trace["data"][0]["spans"]
+        root_spans = [
+            span
+            for span in spans
+            if span["operationName"] == "bag replay topic"
+            and span["references"] == []
+        ]
+        assert len(root_spans) == 1
+
+        message_spans = [
+            span
+            for span in spans
+            if span["operationName"] == "bag replay publish message"
+        ]
+        assert len(message_spans) == replay_manifest["message_count"] == 3
+        assert {
+            span["references"][0]["spanID"] for span in message_spans
+        } == {root_spans[0]["spanID"]}
