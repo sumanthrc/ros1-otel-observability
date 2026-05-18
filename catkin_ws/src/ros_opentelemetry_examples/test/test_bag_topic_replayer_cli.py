@@ -257,10 +257,17 @@ class _JaegerLikeOtlpEndpoint:
 
 
 class _ReplayVerificationStack:
-    def __init__(self, root, jaeger_traces_available=True, loki_logs_available=True):
+    def __init__(
+        self,
+        root,
+        jaeger_traces_available=True,
+        loki_logs_available=True,
+        prometheus_replay_metrics_available=True,
+    ):
         self.root = Path(root)
         self.jaeger_traces_available = jaeger_traces_available
         self.loki_logs_available = loki_logs_available
+        self.prometheus_replay_metrics_available = prometheus_replay_metrics_available
         self.grafana_proxy_paths = []
         self.prometheus_queries = []
         self.loki_queries = []
@@ -351,10 +358,34 @@ class _ReplayVerificationStack:
     def _prometheus_payload(self, query):
         value = "0"
         if "rosbag_replay_messages" in query:
+            if not self.prometheus_replay_metrics_available:
+                return {
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [],
+                    },
+                }
             value = "10"
         elif "rosbag_replay_duration" in query:
+            if not self.prometheus_replay_metrics_available:
+                return {
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [],
+                    },
+                }
             value = "1.5"
         elif "rosbag_replay_processing_latency" in query:
+            if not self.prometheus_replay_metrics_available:
+                return {
+                    "status": "success",
+                    "data": {
+                        "resultType": "vector",
+                        "result": [],
+                    },
+                }
             value = "0.01"
         elif "rosbag_replay_failures" in query and "/status/not_base_status" in query:
             self._missing_failure_queries += 1
@@ -527,6 +558,25 @@ def test_replay_verifier_fails_when_loki_correlated_log_evidence_is_missing():
         assert result.returncode != 0
         assert "missing Loki trace/span log evidence" in result.stderr
         assert stack.loki_queries
+
+
+def test_replay_verifier_fails_when_prometheus_replay_metrics_are_missing():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(
+        root, prometheus_replay_metrics_available=False
+    ) as stack:
+        result, _calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode != 0
+        assert (
+            "missing Prometheus replay metric ros1_otel_rosbag_replay_messages_total"
+            in result.stderr
+        )
+        assert any(
+            "ros1_otel_rosbag_replay_messages_total" in query
+            for query in stack.prometheus_queries
+        )
 
 
 def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():

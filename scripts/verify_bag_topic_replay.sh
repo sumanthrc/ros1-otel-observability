@@ -82,7 +82,7 @@ prometheus_count() {
   curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_messages_total{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\",status=\"ok\"}" \
     "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
+    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end'
 }
 
 prometheus_failure_count() {
@@ -91,21 +91,21 @@ prometheus_failure_count() {
   curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_failures_total{bag_path=\"${BAG_PATH}\",original_topic=\"${topic}\",instrumented_topic=\"${instrumented_topic}\",failure_type=\"validation\"}" \
     "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
+    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | add // 0) end'
 }
 
 prometheus_duration() {
   curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_duration_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
     "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r '[.data.result[]?.value[1] | tonumber] | max // 0'
+    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | max // 0) end'
 }
 
 prometheus_processing_latency() {
   curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_processing_latency_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
     "${PROMETHEUS_URL}/api/v1/query" \
-    | jq -r '[.data.result[]?.value[1] | tonumber] | min // -1'
+    | jq -r 'if (.data.result | length) == 0 then "__missing__" else ([.data.result[]?.value[1] | tonumber] | min // -1) end'
 }
 
 grafana_prometheus_count() {
@@ -221,6 +221,10 @@ after_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTE
 after_duration="$(prometheus_duration)"
 after_processing_latency="$(prometheus_processing_latency)"
 
+if [ "${after_count}" = "__missing__" ]; then
+  fail "missing Prometheus replay metric ros1_otel_rosbag_replay_messages_total for bag_path=${BAG_PATH} original_topic=${BAG_TOPIC} instrumented_topic=${INSTRUMENTED_TOPIC}"
+fi
+
 if ! python3 - <<PY
 observed = float("${after_count}")
 expected = int("${message_count}")
@@ -230,8 +234,16 @@ then
   fail "Prometheus rosbag replay message count ${after_count} is less than manifest message_count ${message_count} (before=${before_count})"
 fi
 
+if [ "${after_success_failures}" = "__missing__" ]; then
+  fail "missing Prometheus replay metric ros1_otel_rosbag_replay_failures_total for bag_path=${BAG_PATH} original_topic=${BAG_TOPIC} instrumented_topic=${INSTRUMENTED_TOPIC}"
+fi
+
 if [ "${after_success_failures}" != "${before_success_failures}" ]; then
   fail "Prometheus rosbag replay failure count changed during successful replay: before=${before_success_failures} after=${after_success_failures}"
+fi
+
+if [ "${after_duration}" = "__missing__" ]; then
+  fail "missing Prometheus replay metric ros1_otel_rosbag_replay_duration_seconds for bag_path=${BAG_PATH} original_topic=${BAG_TOPIC} instrumented_topic=${INSTRUMENTED_TOPIC}"
 fi
 
 if ! python3 - <<PY
@@ -240,6 +252,10 @@ raise SystemExit(0 if duration > 0.0 else 1)
 PY
 then
   fail "Prometheus rosbag replay duration metric was missing or non-positive: duration=${after_duration}"
+fi
+
+if [ "${after_processing_latency}" = "__missing__" ]; then
+  fail "missing Prometheus replay metric ros1_otel_rosbag_replay_processing_latency_seconds for bag_path=${BAG_PATH} original_topic=${BAG_TOPIC} instrumented_topic=${INSTRUMENTED_TOPIC}"
 fi
 
 if ! python3 - <<PY
@@ -262,6 +278,10 @@ fi
 
 sleep 5
 after_missing_failures="$(prometheus_failure_count "${missing_topic}" "${missing_instrumented_topic}")"
+if [ "${after_missing_failures}" = "__missing__" ]; then
+  fail "missing Prometheus replay metric ros1_otel_rosbag_replay_failures_total for bag_path=${BAG_PATH} original_topic=${missing_topic} instrumented_topic=${missing_instrumented_topic}"
+fi
+
 if ! python3 - <<PY
 before = float("${before_missing_failures}")
 after = float("${after_missing_failures}")

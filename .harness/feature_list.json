@@ -302,9 +302,9 @@
         "Confirm the failure message names the missing replay metric.",
         "Restore normal Prometheus access and confirm the check can pass."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:22:58Z",
       "last_error": null
     },
     {

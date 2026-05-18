@@ -115,3 +115,8 @@
   git_sha: pending
   notes: Acceptance test invokes scripts/verify_bag_topic_replay.sh through its public shell interface with fake observability backends returning no Loki replay log streams, confirms non-zero exit and a missing Loki trace/span log evidence message, and keeps normal fake Loki access passing. Verified focused RED/GREEN pytest, full replayer acceptance file with ROS/catkin setup, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T13:22:58Z] [coding_agent] [F019] Made replay verification fail clearly when Prometheus replay metrics are missing.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test invokes scripts/verify_bag_topic_replay.sh through its public shell interface with fake Prometheus returning empty replay metric vectors, confirms non-zero exit and a missing ros1_otel_rosbag_replay_messages_total failure message, and keeps normal fake Prometheus access passing. Verified focused RED/GREEN pytest, full replayer acceptance file with ROS/catkin setup, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
