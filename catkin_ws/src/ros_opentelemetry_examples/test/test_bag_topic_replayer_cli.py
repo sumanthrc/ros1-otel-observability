@@ -257,9 +257,10 @@ class _JaegerLikeOtlpEndpoint:
 
 
 class _ReplayVerificationStack:
-    def __init__(self, root, jaeger_traces_available=True):
+    def __init__(self, root, jaeger_traces_available=True, loki_logs_available=True):
         self.root = Path(root)
         self.jaeger_traces_available = jaeger_traces_available
+        self.loki_logs_available = loki_logs_available
         self.grafana_proxy_paths = []
         self.prometheus_queries = []
         self.loki_queries = []
@@ -296,12 +297,17 @@ class _ReplayVerificationStack:
                     parsed = urlparse(self.path)
                     query = parse_qs(parsed.query).get("query", [""])[0]
                     stack.loki_queries.append(query)
+                    result = (
+                        [{"stream": {}, "values": [["1", "{}"]]}]
+                        if stack.loki_logs_available
+                        else []
+                    )
                     self._json(
                         {
                             "status": "success",
                             "data": {
                                 "resultType": "streams",
-                                "result": [{"stream": {}, "values": [["1", "{}"]]}],
+                                "result": result,
                             },
                         }
                     )
@@ -508,6 +514,19 @@ def test_replay_verifier_fails_when_jaeger_replay_trace_evidence_is_missing():
         assert result.returncode != 0
         assert "missing Jaeger replay trace evidence" in result.stderr
         assert stack.jaeger_queries
+
+
+def test_replay_verifier_fails_when_loki_correlated_log_evidence_is_missing():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(
+        root, loki_logs_available=False
+    ) as stack:
+        result, _calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode != 0
+        assert "missing Loki trace/span log evidence" in result.stderr
+        assert stack.loki_queries
 
 
 def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():

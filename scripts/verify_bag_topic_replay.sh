@@ -275,13 +275,13 @@ curl -fsSG \
   --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${root_trace_id}\" |= \"${first_payload_hash}\"" \
   "${LOKI_URL}/loki/api/v1/query_range" \
   | jq -e '.data.result | length > 0' >/dev/null \
-  || fail "missing Loki log for first replayed bag message"
+  || fail "missing Loki trace/span log evidence for first replayed bag message trace ${root_trace_id}"
 
 curl -fsSG \
   --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${root_trace_id}\" |= \"${last_payload_hash}\"" \
   "${LOKI_URL}/loki/api/v1/query_range" \
   | jq -e '.data.result | length > 0' >/dev/null \
-  || fail "missing Loki log for last replayed bag message"
+  || fail "missing Loki trace/span log evidence for last replayed bag message trace ${root_trace_id}"
 
 curl -fsSG \
   --data-urlencode "service=ros1_otel_bag_replayer" \
