@@ -711,6 +711,30 @@ def test_readme_documents_one_command_for_replay_verification_loop():
         assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
 
 
+def test_runtime_verification_docs_do_not_route_to_obsolete_service_demo_flow():
+    root = _workspace_root()
+    docs = {
+        "README.md": (root / "README.md").read_text(encoding="utf-8"),
+        "docs/verification.md": (root / "docs/verification.md").read_text(
+            encoding="utf-8"
+        ),
+    }
+
+    obsolete_runtime_terms = (
+        "scripts/verify_telemetry_slice.sh",
+        "ros1_otel_service_client",
+        "ros1_otel_service_server",
+        "ros_service_requests_total",
+        "ros_service_latency_seconds",
+        "/telemetry_echo",
+    )
+
+    for path, text in docs.items():
+        assert "scripts/verify_bag_topic_replay.sh" in text, path
+        for term in obsolete_runtime_terms:
+            assert term not in text, f"{path} still documents obsolete {term}"
+
+
 def test_default_development_check_runs_bounded_rosbag_replay_verification():
     root = _workspace_root()
 

@@ -9,7 +9,7 @@ The workspace is intentionally self-contained so an isolated agent dev container
 - `catkin_ws/` - ROS Noetic catkin workspace.
 - `docker/` - isolated agent dev container image and entrypoint.
 - `observability/` - OpenTelemetry Collector, Prometheus, Loki, and Grafana configuration.
-- `scripts/verify_telemetry_slice.sh` - legacy deterministic feedback loop, to be replaced by the rosbag replay verification flow described in `.harness/project_spec.md`.
+- `scripts/verify_bag_topic_replay.sh` - deterministic Verification Replay loop for the Base Status Topic.
 - `.agents/skills/` - curated local skill copies for isolated agents.
 - `CONTEXT.md` and `docs/adr/` - local glossary and decisions.
 
@@ -58,12 +58,12 @@ For non-interactive runs, use the CLI execution mode available in your installed
 
 ```bash
 docker compose -f docker-compose.agent.yml exec agent codex exec \
-  "Read AGENTS.md, then run scripts/verify_telemetry_slice.sh and fix the first failing telemetry assertion."
+  "Read AGENTS.md, then run scripts/verify_bag_topic_replay.sh and fix the first failing telemetry assertion."
 ```
 
 Run one write-capable agent per workspace at a time unless you add separate worktrees or separate mounted workspace copies.
 
-The telemetry verification loop requires network access to the shared Docker network. Treat the container as the sandbox boundary and avoid Codex modes that disable network access when running `scripts/verify_telemetry_slice.sh`.
+The telemetry verification loop requires network access to the shared Docker network. Treat the container as the sandbox boundary and avoid Codex modes that disable network access when running `scripts/verify_bag_topic_replay.sh`.
 
 ## Autonomous Harness
 
@@ -119,7 +119,7 @@ scripts/dev_check.sh
 1. `scripts/check_agent_sandbox.sh`
 2. `catkin build --catkin-make-args run_tests`
 3. `catkin_test_results catkin_ws/build`
-4. `scripts/verify_telemetry_slice.sh`
+4. `scripts/verify_bag_topic_replay.sh`
 
 For a faster local loop when observability is not needed, run only the focused tests inside the agent container:
 
@@ -133,13 +133,13 @@ catkin_test_results build
 Run the full telemetry verification directly inside the agent container:
 
 ```bash
-scripts/verify_telemetry_slice.sh
+scripts/verify_bag_topic_replay.sh
 ```
 
-Or with an explicit run identifier:
+Or with a shorter replay bound:
 
 ```bash
-RUN_ID="manual-$(date +%s)" scripts/verify_telemetry_slice.sh
+REPLAY_LIMIT=3 scripts/verify_bag_topic_replay.sh
 ```
 
-The final verification flow should exercise the rosbag base-status replayer and query Jaeger, Loki, Prometheus, and Grafana for correlated telemetry evidence. Until the refactor lands, legacy scripts may still exercise the older service/topic/actionlib Telemetry Slices.
+The verification flow exercises the rosbag base-status replayer and queries Jaeger, Loki, Prometheus, and Grafana for correlated telemetry evidence.
