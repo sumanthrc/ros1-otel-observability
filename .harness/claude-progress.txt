@@ -175,3 +175,8 @@
   git_sha: pending
   notes: Acceptance test runs a bounded Rosbag Telemetry Replayer subprocess with an unreachable OTLP collector base endpoint, confirms it exits non-zero in under 3 seconds, names the unreachable /v1/traces exporter path, avoids tracebacks, and does not write a manifest. Implementation adds configured exporter path preflight with a bounded timeout, skips preflight when OTEL_SDK_DISABLED is set, and passes the same timeout into OTLP trace/metric exporters. Verified RED focused pytest, GREEN focused pytest, helper pytest, full replayer pytest, direct nosetests repro for the catkin runner delay, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T15:28:06Z] [coding_agent] [F031] Added replay manifest result summary and backend query hints.
+  files_changed: catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test runs a bounded Rosbag Telemetry Replayer subprocess, opens the Replay Manifest, and confirms replay_status, failure_count, duration_seconds, and backend_query_hints for Jaeger, Loki, Prometheus, and Grafana evidence lookup. Manifest now records the replay result summary and query strings/API paths without requiring backend UI access. Verified RED focused pytest, GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---

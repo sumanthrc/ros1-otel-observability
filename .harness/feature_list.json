@@ -494,9 +494,9 @@
         "Confirm it contains enough query keys to find Jaeger, Loki, Prometheus, and Grafana evidence.",
         "Confirm the manifest includes replay success or failure status and duration."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T15:28:06Z",
       "last_error": null
     },
     {

@@ -1729,6 +1729,89 @@ def test_bounded_replay_manifest_ties_trace_to_processed_messages():
             assert len(message["payload_hash"]) == 64
 
 
+def test_bounded_replay_manifest_includes_backend_query_keys_and_result_summary():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(
+        ["/opt/ros/noetic/lib", env.get("LD_LIBRARY_PATH", "")]
+    )
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            "/opt/ros/noetic/lib/python3/dist-packages",
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "2",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        assert replay_manifest["replay_status"] == "success"
+        assert replay_manifest["failure_count"] == 0
+        assert replay_manifest["duration_seconds"] >= 0.0
+        assert replay_manifest["message_count"] == 2
+
+        query_hints = replay_manifest["backend_query_hints"]
+        assert query_hints["jaeger"]["trace_id"] == replay_manifest["replay_trace_id"]
+        assert (
+            query_hints["jaeger"]["api_path"]
+            == f"/api/traces/{replay_manifest['replay_trace_id']}"
+        )
+        assert replay_manifest["replay_trace_id"] in query_hints["loki"]["logql"]
+        assert "trace_id" in query_hints["loki"]["logql"]
+        assert replay_manifest["messages"][0]["payload_hash"] in query_hints["loki"][
+            "first_message_logql"
+        ]
+        assert "rosbag_replay_messages_total" in query_hints["prometheus"][
+            "messages_total"
+        ]
+        assert 'status="ok"' in query_hints["prometheus"]["messages_total"]
+        assert "rosbag_replay_failures_total" in query_hints["prometheus"][
+            "failures_total"
+        ]
+        assert "rosbag_replay_duration_seconds" in query_hints["prometheus"][
+            "duration_seconds"
+        ]
+        assert "rosbag_replay_processing_latency_seconds" in query_hints[
+            "prometheus"
+        ]["processing_latency_seconds"]
+        assert query_hints["grafana"]["dashboard_uid"] == "ros1-rosbag-replay"
+        assert query_hints["grafana"]["dashboard_api_path"] == (
+            "/api/dashboards/uid/ros1-rosbag-replay"
+        )
+        assert query_hints["grafana"]["prometheus_datasource_uid"] == "Prometheus"
+        assert query_hints["grafana"]["loki_datasource_uid"] == "Loki"
+
+
 def test_bounded_replay_creates_one_jaeger_root_trace_with_message_children():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"

@@ -102,6 +102,72 @@ def manifest_path_for(root_dir: str, original_topic: str, trace_id: str) -> str:
     return os.path.join(root_dir, ".ros", f"bag-replay-{safe_topic}-{trace_id}.json")
 
 
+def prometheus_label_selector(**labels: str) -> str:
+    return ",".join(f'{key}="{value}"' for key, value in labels.items())
+
+
+def backend_query_hints(
+    trace_id: str,
+    bag_path: str,
+    original_topic: str,
+    instrumented_topic: str,
+    messages: list,
+) -> dict:
+    selector = prometheus_label_selector(
+        bag_path=bag_path,
+        original_topic=original_topic,
+        instrumented_topic=instrumented_topic,
+    )
+    ok_selector = prometheus_label_selector(
+        bag_path=bag_path,
+        original_topic=original_topic,
+        instrumented_topic=instrumented_topic,
+        status="ok",
+    )
+    failure_selector = prometheus_label_selector(
+        bag_path=bag_path,
+        original_topic=original_topic,
+        instrumented_topic=instrumented_topic,
+        failure_type="validation",
+    )
+    logql = f'{{service_name="ros1_otel_bag_replayer"}} | trace_id="{trace_id}"'
+    first_message_logql = logql
+    if messages:
+        first_message_logql = f'{logql} |= "{messages[0]["payload_hash"]}"'
+    return {
+        "jaeger": {
+            "trace_id": trace_id,
+            "api_path": f"/api/traces/{trace_id}",
+        },
+        "loki": {
+            "trace_id": trace_id,
+            "logql": logql,
+            "first_message_logql": first_message_logql,
+        },
+        "prometheus": {
+            "messages_total": f"ros1_otel_rosbag_replay_messages_total{{{ok_selector}}}",
+            "failures_total": f"ros1_otel_rosbag_replay_failures_total{{{failure_selector}}}",
+            "duration_seconds": f"ros1_otel_rosbag_replay_duration_seconds{{{selector}}}",
+            "processing_latency_seconds": (
+                f"ros1_otel_rosbag_replay_processing_latency_seconds{{{selector}}}"
+            ),
+        },
+        "grafana": {
+            "dashboard_uid": "ros1-rosbag-replay",
+            "dashboard_api_path": "/api/dashboards/uid/ros1-rosbag-replay",
+            "dashboard_path": "/d/ros1-rosbag-replay/rosbag-replay",
+            "prometheus_datasource_uid": "Prometheus",
+            "loki_datasource_uid": "Loki",
+            "prometheus_proxy_api_path": (
+                "/api/datasources/proxy/uid/Prometheus/api/v1/query"
+            ),
+            "loki_proxy_api_path": (
+                "/api/datasources/proxy/uid/Loki/loki/api/v1/query_range"
+            ),
+        },
+    }
+
+
 def bag_contains_topic(bag, topic: str) -> bool:
     return topic in bag.get_type_and_topic_info()[1]
 
@@ -321,6 +387,7 @@ def main(argv=None) -> int:
     root_trace_id = ""
     source_gap_seconds = []
     sleep_seconds = []
+    replay_duration_seconds = 0.0
 
     with rosbag.Bag(bag_path) as bag:
         setup_replay_telemetry(args.exporter_timeout_seconds)
@@ -432,11 +499,11 @@ def main(argv=None) -> int:
                         instrumented_topic,
                         processing_latency_seconds,
                     )
+            replay_duration_seconds = time.monotonic() - replay_started
+            root_span.set_attribute(
+                "replay.duration.seconds", replay_duration_seconds
+            )
             if messages:
-                replay_duration_seconds = time.monotonic() - replay_started
-                root_span.set_attribute(
-                    "replay.duration.seconds", replay_duration_seconds
-                )
                 otel.record_bag_replay_duration(
                     bag_path,
                     args.topic,
@@ -477,6 +544,16 @@ def main(argv=None) -> int:
         },
         "telemetry_setup": telemetry_setup_diagnostics(),
         "message_count": len(messages),
+        "failure_count": 0 if messages else 1,
+        "replay_status": "success" if messages else "failure",
+        "duration_seconds": replay_duration_seconds,
+        "backend_query_hints": backend_query_hints(
+            root_trace_id,
+            bag_path,
+            args.topic,
+            instrumented_topic,
+            messages,
+        ),
         "replay_trace_id": root_trace_id,
         "root_trace_id": root_trace_id,
         "first_stamp": first_stamp,
