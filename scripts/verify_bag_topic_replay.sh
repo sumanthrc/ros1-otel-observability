@@ -79,10 +79,6 @@ loki_ready() {
   curl -fsS "${LOKI_URL}/ready" >/dev/null
 }
 
-jaeger_ready() {
-  curl -fsS "${JAEGER_URL}/api/services" | jq -e '.data | type == "array"' >/dev/null
-}
-
 prometheus_count() {
   curl -fsSG \
     --data-urlencode "query=ros1_otel_rosbag_replay_messages_total{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\",status=\"ok\"}" \
@@ -173,7 +169,6 @@ source_catkin_setup
 wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
 wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
 wait_until "Loki at ${LOKI_URL}" 120 loki_ready
-wait_until "Jaeger at ${JAEGER_URL}" 60 jaeger_ready
 wait_until "Grafana Replay Dashboard with Prometheus, Loki, and Jaeger replay queries" 60 grafana_replay_dashboard_has_datasource_queries
 
 before_count="$(prometheus_count)"

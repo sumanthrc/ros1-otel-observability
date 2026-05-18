@@ -556,16 +556,19 @@ class _ReplayVerificationStack:
             return json.loads(response.read().decode("utf-8"))
 
 
-def _run_documented_replay_verifier(root, stack, temp_path):
+def _run_documented_replay_verifier(root, stack, temp_path, jaeger_url=None):
     return _run_documented_replay_verifier_command(
         root,
         stack,
         temp_path,
         str(root / "scripts/verify_bag_topic_replay.sh"),
+        jaeger_url=jaeger_url,
     )
 
 
-def _run_documented_replay_verifier_command(root, stack, temp_path, command):
+def _run_documented_replay_verifier_command(
+    root, stack, temp_path, command, jaeger_url=None
+):
     bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
 
     bin_dir = temp_path / "bin"
@@ -645,7 +648,7 @@ setsid() {{ "$@"; }}
     env["BAG_PATH"] = str(bag)
     env["BAG_TOPIC"] = "/status/base_status"
     env["REPLAY_LIMIT"] = "10"
-    env["JAEGER_URL"] = stack.url
+    env["JAEGER_URL"] = jaeger_url or stack.url
     env["PROMETHEUS_URL"] = stack.url
     env["LOKI_URL"] = stack.url
     env["GRAFANA_URL"] = stack.url
@@ -923,6 +926,21 @@ def test_replay_verifier_fails_when_jaeger_replay_trace_evidence_is_missing():
         assert result.returncode != 0
         assert "missing Jaeger replay trace evidence" in result.stderr
         assert stack.jaeger_queries
+
+
+def test_replay_verifier_names_missing_jaeger_replay_trace_evidence_when_jaeger_url_is_unreachable():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, _calls = _run_documented_replay_verifier(
+            root,
+            stack,
+            Path(temp_dir),
+            jaeger_url="http://127.0.0.1:9",
+        )
+
+        assert result.returncode != 0
+        assert "missing Jaeger replay trace evidence" in result.stderr
 
 
 def test_replay_verifier_fails_when_loki_correlated_log_evidence_is_missing():
