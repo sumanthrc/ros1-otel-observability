@@ -269,6 +269,7 @@ class _ReplayVerificationStack:
         self.loki_logs_available = loki_logs_available
         self.prometheus_replay_metrics_available = prometheus_replay_metrics_available
         self.grafana_proxy_paths = []
+        self.grafana_dashboard_paths = []
         self.prometheus_queries = []
         self.loki_queries = []
         self.jaeger_queries = []
@@ -285,6 +286,9 @@ class _ReplayVerificationStack:
 
                 if self.path == "/api/health":
                     self._json({"database": "ok"})
+                    return
+                if self.path.startswith("/api/dashboards/uid/"):
+                    self._json(stack._grafana_dashboard_payload(self.path))
                     return
                 if self.path in {"/-/ready", "/ready"}:
                     self.send_response(200)
@@ -354,6 +358,20 @@ class _ReplayVerificationStack:
             return {"root_trace_id": "0" * 32, "message_count": 10}
         with manifest.open(encoding="utf-8") as manifest_file:
             return json.load(manifest_file)
+
+    def _grafana_dashboard_payload(self, path):
+        self.grafana_dashboard_paths.append(path)
+        dashboard_path = (
+            self.root / "observability/grafana/dashboards/rosbag-replay.json"
+        )
+        with dashboard_path.open(encoding="utf-8") as dashboard_file:
+            dashboard = json.load(dashboard_file)
+        return {
+            "dashboard": dashboard,
+            "meta": {
+                "url": f"/d/{dashboard['uid']}/rosbag-replay",
+            },
+        }
 
     def _prometheus_payload(self, query):
         value = "0"
@@ -532,6 +550,7 @@ def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
         assert "/api/datasources/proxy/uid/Jaeger/" in "\n".join(
             stack.grafana_proxy_paths
         )
+        assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
 
 
 def test_replay_verifier_fails_when_jaeger_replay_trace_evidence_is_missing():

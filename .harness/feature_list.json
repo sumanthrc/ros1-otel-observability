@@ -318,9 +318,9 @@
         "Confirm dashboard panels use Prometheus, Loki, and Jaeger datasource-backed replay queries.",
         "Confirm the verification script checks for this dashboard path rather than only Grafana health."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:33:51Z",
       "last_error": null
     },
     {

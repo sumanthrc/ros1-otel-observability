@@ -239,6 +239,14 @@ ros1_otel_rosbag_replay_failures_total{bag_path="/workspace/ros1-otel/exr1-no260
 ros1_otel_rosbag_replay_processing_latency_seconds{bag_path="/workspace/ros1-otel/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag",original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status"}
 ```
 
+The provisioned replay dashboard is in **Dashboards** -> **ROS 1 OTel** -> **ROS 1 Rosbag Replay**, or directly at:
+
+```text
+http://localhost:3000/d/ros1-rosbag-replay/rosbag-replay
+```
+
+The replay dashboard contains Prometheus panels for replay message count, duration, processing latency, and failures; a Loki panel filtered by `trace_id`; and a Jaeger trace panel using the `replay_trace_id` variable. The deterministic verifier checks the dashboard API path and those datasource-backed replay queries, not only Grafana health.
+
 Cross-check the manifest against the source rosbag:
 
 ```bash

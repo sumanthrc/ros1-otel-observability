@@ -66,6 +66,32 @@ grafana_ready() {
   curl -fsS "${GRAFANA_URL}/api/health" | jq -e '.database == "ok"' >/dev/null
 }
 
+grafana_replay_dashboard_has_datasource_queries() {
+  curl -fsS "${GRAFANA_URL}/api/dashboards/uid/ros1-rosbag-replay" \
+    | jq -e '
+        .dashboard as $dashboard
+        | ($dashboard.uid == "ros1-rosbag-replay")
+        and ([
+          $dashboard.panels[]?
+          | select(.datasource.uid == "Prometheus")
+          | .targets[]?.expr? // ""
+          | select(test("ros1_otel_rosbag_replay_(messages_total|failures_total|duration_seconds|processing_latency_seconds)"))
+        ] | length >= 4)
+        and ([
+          $dashboard.panels[]?
+          | select(.datasource.uid == "Loki")
+          | .targets[]?.expr? // ""
+          | select(contains("service_namespace=\"ros1-otel\"") and contains("trace_id"))
+        ] | length >= 1)
+        and ([
+          $dashboard.panels[]?
+          | select(.datasource.uid == "Jaeger")
+          | .targets[]?
+          | select((.queryType? == "traceId") and ((.traceId? // "") | contains("$replay_trace_id")))
+        ] | length >= 1)
+      ' >/dev/null
+}
+
 prometheus_ready() {
   curl -fsS "${PROMETHEUS_URL}/-/ready" >/dev/null
 }
@@ -176,6 +202,7 @@ wait_until "Grafana at ${GRAFANA_URL}" 60 grafana_ready
 wait_until "Prometheus at ${PROMETHEUS_URL}" 60 prometheus_ready
 wait_until "Loki at ${LOKI_URL}" 120 loki_ready
 wait_until "Jaeger at ${JAEGER_URL}" 60 jaeger_ready
+wait_until "Grafana Replay Dashboard with Prometheus, Loki, and Jaeger replay queries" 60 grafana_replay_dashboard_has_datasource_queries
 
 before_count="$(prometheus_count)"
 before_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTED_TOPIC}")"
