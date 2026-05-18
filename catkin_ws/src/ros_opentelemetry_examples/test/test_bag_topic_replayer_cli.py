@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -643,6 +644,18 @@ def _span_tags(span):
     return {tag["key"]: tag["value"] for tag in span["tags"]}
 
 
+def _json_leaf_strings(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield str(key)
+            yield from _json_leaf_strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from _json_leaf_strings(item)
+    else:
+        yield str(value)
+
+
 def test_bounded_replay_message_spans_include_message_attributes():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
@@ -778,3 +791,111 @@ def test_bounded_replay_emits_correlated_loki_logs_for_each_message():
             and len(line["span_id"]) == 16
             for line in message_logs
         )
+
+
+def test_bounded_replay_exports_only_hashes_and_safe_payload_scalars():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        raw_payload = {}
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        import rosbag
+
+        with rosbag.Bag(str(bag)) as source_bag:
+            for index, (_topic, raw_message, _stamp) in enumerate(
+                source_bag.read_messages(
+                    topics=[replay_manifest["original_topic"]], raw=True
+                )
+            ):
+                if index >= replay_manifest["message_count"]:
+                    break
+                raw_payload[index] = raw_message[1]
+
+        trace = telemetry.trace(replay_manifest["root_trace_id"])
+        span_tags = [
+            _span_tags(span)
+            for span in trace["data"][0]["spans"]
+            if span["operationName"] == "bag replay publish message"
+        ]
+        response = telemetry.loki_query(replay_manifest["root_trace_id"])
+        loki_lines = [
+            json.loads(value[1])
+            for stream in response["data"]["result"]
+            for value in stream["values"]
+        ]
+        message_logs = [
+            line for line in loki_lines if line["event"] == "message-replayed"
+        ]
+
+        assert len(raw_payload) == replay_manifest["message_count"] == 3
+        assert len(span_tags) == len(message_logs) == 3
+        manifest_payload_sizes = [
+            message["payload_size_bytes"] for message in replay_manifest["messages"]
+        ]
+        expected_payload_sizes = [len(raw_payload[index]) for index in range(3)]
+        assert manifest_payload_sizes == expected_payload_sizes
+        assert [tags["payload_size_bytes"] for tags in span_tags] == expected_payload_sizes
+        assert [
+            line["payload_size_bytes"] for line in message_logs
+        ] == expected_payload_sizes
+
+        exported_text = "\n".join(
+            _json_leaf_strings(
+                {
+                    "manifest": replay_manifest,
+                    "spans": span_tags,
+                    "logs": message_logs,
+                }
+            )
+        )
+        forbidden_names = (
+            "serialized_payload",
+            "raw_payload",
+            "payload_bytes",
+            "payload_dump",
+        )
+        for forbidden_name in forbidden_names:
+            assert forbidden_name not in exported_text
+        for payload in raw_payload.values():
+            assert payload.hex() not in exported_text
+            assert base64.b64encode(payload).decode("ascii") not in exported_text

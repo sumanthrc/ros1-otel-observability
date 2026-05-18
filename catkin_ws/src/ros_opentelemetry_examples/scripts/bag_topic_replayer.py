@@ -138,6 +138,7 @@ def main(argv=None) -> int:
                 processing_started = time.monotonic()
                 message_type, serialized_payload, message_md5 = raw_message[:3]
                 message_payload_hash = payload_hash(serialized_payload)
+                payload_size_bytes = len(serialized_payload)
                 if first_stamp is None:
                     first_stamp = bag_time_to_float(stamp)
                 last_stamp = bag_time_to_float(stamp)
@@ -150,6 +151,7 @@ def main(argv=None) -> int:
                     span.set_attribute("message_type", message_type)
                     span.set_attribute("message_md5", message_md5)
                     span.set_attribute("payload_hash", message_payload_hash)
+                    span.set_attribute("payload_size_bytes", payload_size_bytes)
                     span.set_attribute("message.sequence", bag_index)
                     span.set_attribute("bag.timestamp", bag_time_to_float(stamp))
                     span.set_attribute("ros.message_type", message_type)
@@ -163,12 +165,14 @@ def main(argv=None) -> int:
                         sequence=bag_index,
                         bag_timestamp=bag_time_to_float(stamp),
                         payload_hash=message_payload_hash,
+                        payload_size_bytes=payload_size_bytes,
                     )
                     messages.append(
                         {
                             "bag_index": bag_index,
                             "bag_stamp": bag_time_to_float(stamp),
                             "payload_hash": message_payload_hash,
+                            "payload_size_bytes": payload_size_bytes,
                         }
                     )
                     otel.record_bag_topic_message(

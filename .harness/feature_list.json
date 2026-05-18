@@ -142,9 +142,9 @@
         "Confirm no serialized full message payload or raw byte dump is present.",
         "Confirm only hashes and safe scalar fields are exported."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:16:52Z",
       "last_error": null
     },
     {
