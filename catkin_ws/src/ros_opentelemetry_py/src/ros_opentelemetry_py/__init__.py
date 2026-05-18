@@ -33,6 +33,13 @@ _heartbeat: Dict[str, float] = {}
 _bag_topic_counts: Dict[str, int] = {}
 
 
+def _exporter_kwargs(endpoint: str, timeout_seconds: Optional[float]) -> dict:
+    kwargs = {"endpoint": endpoint}
+    if timeout_seconds is not None:
+        kwargs["timeout"] = timeout_seconds
+    return kwargs
+
+
 def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
     env_name = f"OTEL_EXPORTER_OTLP_{signal.upper()}_ENDPOINT"
     if os.environ.get(env_name):
@@ -43,7 +50,11 @@ def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
     return f"http://otel-collector:4318/v1/{signal}"
 
 
-def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> None:
+def setup_tracer(
+    component_name: str,
+    otlp_endpoint: Optional[str] = None,
+    exporter_timeout_seconds: Optional[float] = None,
+) -> None:
     global _tracer, _meter_provider, _component_name, _request_counter, _bag_topic_counter
     global _bag_topic_failure_counter, _bag_replay_duration_gauge
     global _latency_gauge, _bag_replay_processing_latency_gauge
@@ -59,14 +70,24 @@ def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> No
     if not isinstance(trace.get_tracer_provider(), TracerProvider):
         trace_provider = TracerProvider(resource=resource)
         trace_provider.add_span_processor(
-            BatchSpanProcessor(OTLPSpanExporter(endpoint=_endpoint("traces", otlp_endpoint)))
+            BatchSpanProcessor(
+                OTLPSpanExporter(
+                    **_exporter_kwargs(
+                        _endpoint("traces", otlp_endpoint), exporter_timeout_seconds
+                    )
+                )
+            )
         )
         trace.set_tracer_provider(trace_provider)
     _tracer = trace.get_tracer(component_name)
 
     if _meter_provider is None:
         reader = PeriodicExportingMetricReader(
-            OTLPMetricExporter(endpoint=_endpoint("metrics", otlp_endpoint)),
+            OTLPMetricExporter(
+                **_exporter_kwargs(
+                    _endpoint("metrics", otlp_endpoint), exporter_timeout_seconds
+                )
+            ),
             export_interval_millis=1000,
         )
         _meter_provider = MeterProvider(resource=resource, metric_readers=[reader])

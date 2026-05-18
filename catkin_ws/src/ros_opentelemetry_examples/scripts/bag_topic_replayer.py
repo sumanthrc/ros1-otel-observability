@@ -6,6 +6,7 @@ import os
 import sys
 import time
 import uuid
+from urllib import error, request
 
 import rosbag
 from opentelemetry import trace
@@ -16,6 +17,7 @@ import ros_opentelemetry_py as otel
 
 DEFAULT_LIMIT = 10
 DEFAULT_TOPIC = "/status/base_status"
+DEFAULT_EXPORTER_TIMEOUT_SECONDS = 2.0
 SAFE_SCALAR_SLOT_TYPES = {
     "bool",
     "byte",
@@ -43,6 +45,16 @@ def env_int(name: str, default: int) -> int:
         return int(value)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(f"{name} must be an integer: {value}") from exc
+
+
+def env_float(name: str, default: float) -> float:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        return float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{name} must be a number: {value}") from exc
 
 
 def instrumented_topic_for(original_topic: str) -> str:
@@ -150,6 +162,17 @@ def parse_args(argv):
         default=None,
         help="Log exporter endpoint. Overrides OTEL_EXPORTER_OTLP_LOGS_ENDPOINT.",
     )
+    parser.add_argument(
+        "--exporter-timeout-seconds",
+        type=float,
+        default=env_float(
+            "ROS1_OTEL_EXPORTER_TIMEOUT_SECONDS", DEFAULT_EXPORTER_TIMEOUT_SECONDS
+        ),
+        help=(
+            "Bounded timeout for configured exporter reachability checks and OTLP "
+            "exporters. Defaults to ROS1_OTEL_EXPORTER_TIMEOUT_SECONDS or 2 seconds."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -172,6 +195,66 @@ def telemetry_setup_diagnostics() -> dict:
         "otlp_metrics_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"),
         "otlp_logs_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"),
     }
+
+
+def telemetry_disabled() -> bool:
+    return os.environ.get("OTEL_SDK_DISABLED", "").lower() in {"true", "1", "yes"}
+
+
+def configured_exporter_paths(args) -> dict:
+    base_endpoint = args.otlp_endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+    endpoints = {
+        "traces": args.otlp_traces_endpoint
+        or os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
+        "metrics": args.otlp_metrics_endpoint
+        or os.environ.get("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"),
+        "logs": args.otlp_logs_endpoint
+        or os.environ.get("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"),
+    }
+    if base_endpoint:
+        for signal, endpoint in list(endpoints.items()):
+            if endpoint is None:
+                endpoints[signal] = f"{base_endpoint.rstrip('/')}/v1/{signal}"
+    return {signal: endpoint for signal, endpoint in endpoints.items() if endpoint}
+
+
+def check_configured_exporter_paths(args) -> tuple:
+    if telemetry_disabled():
+        return True, ""
+    for signal, endpoint in configured_exporter_paths(args).items():
+        headers = {"Content-Type": "application/x-protobuf"}
+        data = b""
+        if signal == "logs":
+            headers = {"Content-Type": "application/json"}
+            data = json.dumps({"resourceLogs": []}).encode("utf-8")
+        http_request = request.Request(
+            endpoint,
+            data=data,
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with request.urlopen(http_request, timeout=args.exporter_timeout_seconds):
+                pass
+        except error.HTTPError:
+            continue
+        except Exception as exc:
+            return (
+                False,
+                "Telemetry Replay requires the OpenTelemetry Collector; "
+                f"unreachable exporter path for {signal}: {endpoint} ({exc})",
+            )
+    return True, ""
+
+
+def setup_replay_telemetry(exporter_timeout_seconds: float) -> None:
+    try:
+        otel.setup_tracer(
+            "ros1_otel_bag_replayer",
+            exporter_timeout_seconds=exporter_timeout_seconds,
+        )
+    except TypeError:
+        otel.setup_tracer("ros1_otel_bag_replayer")
 
 
 def current_trace_id() -> str:
@@ -224,6 +307,10 @@ def main(argv=None) -> int:
         return 2
 
     instrumented_topic = instrumented_topic_for(args.topic)
+    exporter_paths_reachable, exporter_error = check_configured_exporter_paths(args)
+    if not exporter_paths_reachable:
+        print(exporter_error, file=sys.stderr)
+        return 1
 
     limit = None if args.all else args.limit
     replay_mode = "all" if args.all else f"first_{args.limit}"
@@ -236,7 +323,7 @@ def main(argv=None) -> int:
     sleep_seconds = []
 
     with rosbag.Bag(bag_path) as bag:
-        otel.setup_tracer("ros1_otel_bag_replayer")
+        setup_replay_telemetry(args.exporter_timeout_seconds)
         otel.record_node_heartbeat("ros1_otel_bag_replayer")
         if not bag_contains_topic(bag, args.topic):
             record_replay_failure(bag_path, args.topic, instrumented_topic, "validation")

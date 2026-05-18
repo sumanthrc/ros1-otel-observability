@@ -1011,6 +1011,65 @@ def test_bag_topic_replayer_accepts_cli_and_env_replay_configuration():
         )
 
 
+def test_bag_topic_replayer_fails_fast_when_collector_exporter_path_is_unreachable():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["ROS1_OTEL_EXPORTER_TIMEOUT_SECONDS"] = "0.25"
+    env.pop("OTEL_SDK_DISABLED", None)
+    for name in (
+        "OTEL_EXPORTER_OTLP_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+    ):
+        env.pop(name, None)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        start = time.monotonic()
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "1",
+                "--no-preserve-timing",
+                "--otlp-endpoint",
+                "http://127.0.0.1:9",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=8,
+        )
+        elapsed = time.monotonic() - start
+
+        assert result.returncode != 0
+        assert elapsed < 3.0
+        assert "Telemetry Replay requires the OpenTelemetry Collector" in result.stderr
+        assert "unreachable exporter path" in result.stderr
+        assert "http://127.0.0.1:9/v1/traces" in result.stderr
+        assert "Traceback" not in result.stderr
+        assert not manifest.exists()
+
+
 def test_bag_manifest_checker_cross_checks_replay_manifest_against_source_rosbag():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"

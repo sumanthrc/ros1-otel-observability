@@ -478,9 +478,9 @@
         "Confirm it exits non-zero or records a clear degraded telemetry failure according to the documented behavior.",
         "Confirm the failure message names the unreachable exporter path."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T15:17:27Z",
       "last_error": null
     },
     {
