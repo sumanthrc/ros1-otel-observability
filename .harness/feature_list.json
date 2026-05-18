@@ -270,9 +270,9 @@
         "Confirm the failure message names the missing Jaeger trace evidence.",
         "Restore the normal Jaeger URL and confirm the check can pass."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T13:07:27Z",
       "last_error": null
     },
     {

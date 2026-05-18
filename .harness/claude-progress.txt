@@ -105,3 +105,8 @@
   git_sha: pending
   notes: Acceptance test invokes scripts/verify_bag_topic_replay.sh through its public shell interface with a bounded default bag/topic replay, fake ROS command shims, and fake Jaeger/Loki/Prometheus/Grafana APIs. The verifier now passes --limit from REPLAY_LIMIT, checks direct Jaeger/Loki/Prometheus evidence, and also queries Grafana datasource proxy paths for Prometheus metrics, Loki logs, and the Jaeger trace for the Replay Trace ID. Verified focused F016 pytest, full replayer acceptance file, catkin build --catkin-make-args run_tests, catkin_test_results build, real scripts/verify_bag_topic_replay.sh, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
+[2026-05-18T13:07:27Z] [coding_agent] [F017] Made replay verification fail clearly when Jaeger trace evidence is missing.
+  files_changed: scripts/verify_bag_topic_replay.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test invokes scripts/verify_bag_topic_replay.sh through its public shell interface with the fake observability stack returning no Jaeger replay trace data, confirms non-zero exit and a missing Jaeger replay trace evidence message, and keeps the normal fake Jaeger URL happy-path check passing. Verified focused RED/GREEN pytest, catkin build --catkin-make-args run_tests, catkin_test_results build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---

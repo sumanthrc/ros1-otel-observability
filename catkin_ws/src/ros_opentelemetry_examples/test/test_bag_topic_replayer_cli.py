@@ -257,8 +257,9 @@ class _JaegerLikeOtlpEndpoint:
 
 
 class _ReplayVerificationStack:
-    def __init__(self, root):
+    def __init__(self, root, jaeger_traces_available=True):
         self.root = Path(root)
+        self.jaeger_traces_available = jaeger_traces_available
         self.grafana_proxy_paths = []
         self.prometheus_queries = []
         self.loki_queries = []
@@ -362,6 +363,9 @@ class _ReplayVerificationStack:
         }
 
     def _jaeger_payload(self, path):
+        self.jaeger_queries.append(path)
+        if not self.jaeger_traces_available:
+            return {"data": []}
         manifest = self._manifest()
         trace_id = manifest["root_trace_id"]
         message_count = int(manifest["message_count"])
@@ -369,36 +373,31 @@ class _ReplayVerificationStack:
             {"traceID": trace_id, "spanID": f"{index + 1:016x}"}
             for index in range(message_count + 1)
         ]
-        self.jaeger_queries.append(path)
         return {"data": [{"traceID": trace_id, "spans": spans}]}
 
 
-def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
-    root = _workspace_root()
-    script = root / "scripts/verify_bag_topic_replay.sh"
+def _run_documented_replay_verifier(root, stack, temp_path):
     bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
 
-    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
-        temp_path = Path(temp_dir)
-        bin_dir = temp_path / "bin"
-        fake_catkin_ws = temp_path / "catkin_ws"
-        bin_dir.mkdir()
-        (fake_catkin_ws / "src").mkdir(parents=True)
-        (fake_catkin_ws / "devel/bin").mkdir(parents=True)
-        calls = temp_path / "rosrun-calls.log"
+    bin_dir = temp_path / "bin"
+    fake_catkin_ws = temp_path / "catkin_ws"
+    bin_dir.mkdir()
+    (fake_catkin_ws / "src").mkdir(parents=True)
+    (fake_catkin_ws / "devel/bin").mkdir(parents=True)
+    calls = temp_path / "rosrun-calls.log"
 
-        (bin_dir / "catkin").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
-        (bin_dir / "roscore").write_text("#!/usr/bin/env bash\nsleep 60\n", encoding="utf-8")
-        (bin_dir / "rosservice").write_text(
-            "#!/usr/bin/env bash\nprintf '/rosout/get_loggers\\n'\n",
-            encoding="utf-8",
-        )
-        (bin_dir / "rostopic").write_text(
-            "#!/usr/bin/env bash\nprintf '/telemetry_bag/status/base_status\\n'\n",
-            encoding="utf-8",
-        )
-        (bin_dir / "rosrun").write_text(
-            f"""#!/usr/bin/env bash
+    (bin_dir / "catkin").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    (bin_dir / "roscore").write_text("#!/usr/bin/env bash\nsleep 60\n", encoding="utf-8")
+    (bin_dir / "rosservice").write_text(
+        "#!/usr/bin/env bash\nprintf '/rosout/get_loggers\\n'\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "rostopic").write_text(
+        "#!/usr/bin/env bash\nprintf '/telemetry_bag/status/base_status\\n'\n",
+        encoding="utf-8",
+    )
+    (bin_dir / "rosrun").write_text(
+        f"""#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "{calls}"
 if [ "$2" = "bag_topic_subscriber" ]; then
@@ -409,14 +408,14 @@ if [ "$2" = "bag_topic_replayer.py" ]; then
 fi
 exit 1
 """,
-            encoding="utf-8",
-        )
-        for command in bin_dir.iterdir():
-            command.chmod(0o755)
-            (fake_catkin_ws / "devel/bin" / command.name).symlink_to(command)
-        bash_env = temp_path / "bash-env.sh"
-        bash_env.write_text(
-            f"""catkin() {{ return 0; }}
+        encoding="utf-8",
+    )
+    for command in bin_dir.iterdir():
+        command.chmod(0o755)
+        (fake_catkin_ws / "devel/bin" / command.name).symlink_to(command)
+    bash_env = temp_path / "bash-env.sh"
+    bash_env.write_text(
+        f"""catkin() {{ return 0; }}
 rosservice() {{ printf '/rosout/get_loggers\\n'; }}
 rostopic() {{ printf '/telemetry_bag/status/base_status\\n'; }}
 roscore() {{ sleep 60; }}
@@ -433,43 +432,52 @@ rosrun() {{
 }}
 setsid() {{ "$@"; }}
 """,
-            encoding="utf-8",
-        )
-        (fake_catkin_ws / "devel/setup.bash").write_text(
-            f"export PATH={bin_dir}:{fake_catkin_ws / 'devel/bin'}:$PATH\n",
-            encoding="utf-8",
-        )
+        encoding="utf-8",
+    )
+    (fake_catkin_ws / "devel/setup.bash").write_text(
+        f"export PATH={bin_dir}:{fake_catkin_ws / 'devel/bin'}:$PATH\n",
+        encoding="utf-8",
+    )
 
-        env = os.environ.copy()
-        env["BASH_ENV"] = str(bash_env)
-        env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
-        env["CATKIN_WS"] = str(fake_catkin_ws)
-        env["BAG_PATH"] = str(bag)
-        env["BAG_TOPIC"] = "/status/base_status"
-        env["REPLAY_LIMIT"] = "10"
-        env["JAEGER_URL"] = stack.url
-        env["PROMETHEUS_URL"] = stack.url
-        env["LOKI_URL"] = stack.url
-        env["GRAFANA_URL"] = stack.url
-        env["ROS1_OTEL_ROOT"] = str(root)
-        env["OTEL_SDK_DISABLED"] = "true"
-        env["PYTHONPATH"] = os.pathsep.join(
-            [
-                str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
-                str(root / "catkin_ws/devel/lib/python3/dist-packages"),
-                env.get("PYTHONPATH", ""),
-            ]
-        )
+    env = os.environ.copy()
+    env["BASH_ENV"] = str(bash_env)
+    env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
+    env["CATKIN_WS"] = str(fake_catkin_ws)
+    env["BAG_PATH"] = str(bag)
+    env["BAG_TOPIC"] = "/status/base_status"
+    env["REPLAY_LIMIT"] = "10"
+    env["JAEGER_URL"] = stack.url
+    env["PROMETHEUS_URL"] = stack.url
+    env["LOKI_URL"] = stack.url
+    env["GRAFANA_URL"] = stack.url
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
 
-        result = subprocess.run(
-            [str(script)],
-            cwd=str(root),
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=45,
-        )
+    result = subprocess.run(
+        [str(root / "scripts/verify_bag_topic_replay.sh")],
+        cwd=str(root),
+        env=env,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=45,
+    )
+    return result, calls
+
+
+def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():
+    root = _workspace_root()
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
 
         assert result.returncode == 0, result.stderr + result.stdout
         assert "Bag topic replay verified" in result.stdout
@@ -487,6 +495,19 @@ setsid() {{ "$@"; }}
         assert "/api/datasources/proxy/uid/Jaeger/" in "\n".join(
             stack.grafana_proxy_paths
         )
+
+
+def test_replay_verifier_fails_when_jaeger_replay_trace_evidence_is_missing():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(
+        root, jaeger_traces_available=False
+    ) as stack:
+        result, _calls = _run_documented_replay_verifier(root, stack, Path(temp_dir))
+
+        assert result.returncode != 0
+        assert "missing Jaeger replay trace evidence" in result.stderr
+        assert stack.jaeger_queries
 
 
 def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():

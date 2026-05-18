@@ -293,7 +293,7 @@ curl -fsSG \
       | select(.traceID == $trace_id)
       | select((.spans | length) >= ($message_count + 1))
     ' >/dev/null \
-  || fail "missing Jaeger bag replay trace ${root_trace_id}"
+  || fail "missing Jaeger replay trace evidence ${root_trace_id}"
 
 grafana_count="$(grafana_prometheus_count)"
 if ! python3 - <<PY
