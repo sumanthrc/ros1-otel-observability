@@ -15,6 +15,17 @@ import ros_opentelemetry_py as otel
 
 
 DEFAULT_LIMIT = 10
+DEFAULT_TOPIC = "/status/base_status"
+
+
+def env_int(name: str, default: int) -> int:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"{name} must be an integer: {value}") from exc
 
 
 def instrumented_topic_for(original_topic: str) -> str:
@@ -40,14 +51,22 @@ def bag_contains_topic(bag, topic: str) -> bool:
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description="Replay a rosbag topic with telemetry metadata.")
-    parser.add_argument("--bag", required=True, help="Path to the rosbag file.")
-    parser.add_argument("--topic", default="/status/base_status", help="Original bag topic to replay.")
+    parser.add_argument(
+        "--bag",
+        default=os.environ.get("BAG_PATH"),
+        help="Path to the rosbag file. Defaults to BAG_PATH.",
+    )
+    parser.add_argument(
+        "--topic",
+        default=os.environ.get("BAG_TOPIC", DEFAULT_TOPIC),
+        help="Original bag topic to replay. Defaults to BAG_TOPIC or /status/base_status.",
+    )
     parser.add_argument("--all", action="store_true", help="Replay all messages instead of the first 10.")
     parser.add_argument(
         "--limit",
         type=int,
-        default=DEFAULT_LIMIT,
-        help="Maximum number of selected topic messages to process.",
+        default=env_int("REPLAY_LIMIT", DEFAULT_LIMIT),
+        help="Maximum number of selected topic messages to process. Defaults to REPLAY_LIMIT or 10.",
     )
     parser.add_argument(
         "--preserve-timing",
@@ -66,7 +85,48 @@ def parse_args(argv):
         default="",
         help="Optional manifest output path. Defaults to .ros/bag-replay-<topic>-<trace_id>.json.",
     )
+    parser.add_argument(
+        "--otlp-endpoint",
+        default=None,
+        help="Base OpenTelemetry Collector OTLP HTTP endpoint. Overrides OTEL_EXPORTER_OTLP_ENDPOINT.",
+    )
+    parser.add_argument(
+        "--otlp-traces-endpoint",
+        default=None,
+        help="Trace exporter endpoint. Overrides OTEL_EXPORTER_OTLP_TRACES_ENDPOINT.",
+    )
+    parser.add_argument(
+        "--otlp-metrics-endpoint",
+        default=None,
+        help="Metric exporter endpoint. Overrides OTEL_EXPORTER_OTLP_METRICS_ENDPOINT.",
+    )
+    parser.add_argument(
+        "--otlp-logs-endpoint",
+        default=None,
+        help="Log exporter endpoint. Overrides OTEL_EXPORTER_OTLP_LOGS_ENDPOINT.",
+    )
     return parser.parse_args(argv)
+
+
+def apply_exporter_endpoint_overrides(args) -> None:
+    endpoint_args = {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": args.otlp_endpoint,
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": args.otlp_traces_endpoint,
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": args.otlp_metrics_endpoint,
+        "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": args.otlp_logs_endpoint,
+    }
+    for name, value in endpoint_args.items():
+        if value:
+            os.environ[name] = value
+
+
+def telemetry_setup_diagnostics() -> dict:
+    return {
+        "otlp_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
+        "otlp_traces_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"),
+        "otlp_metrics_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"),
+        "otlp_logs_endpoint": os.environ.get("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"),
+    }
 
 
 def current_trace_id() -> str:
@@ -106,8 +166,12 @@ def record_replay_failure(
 
 def main(argv=None) -> int:
     args = parse_args(argv or sys.argv[1:])
+    apply_exporter_endpoint_overrides(args)
     if args.limit < 1:
         print(f"message limit must be positive: {args.limit}", file=sys.stderr)
+        return 2
+    if not args.bag:
+        print("rosbag path is required via --bag or BAG_PATH", file=sys.stderr)
         return 2
     bag_path = os.path.abspath(args.bag)
     if not os.path.isfile(bag_path):
@@ -159,6 +223,7 @@ def main(argv=None) -> int:
                 original_topic=args.topic,
                 instrumented_topic=instrumented_topic,
                 replay_mode=replay_mode,
+                telemetry_setup=telemetry_setup_diagnostics(),
             )
             for bag_index, (_topic, raw_message, stamp) in enumerate(
                 bag.read_messages(topics=[args.topic], raw=True)
@@ -267,6 +332,7 @@ def main(argv=None) -> int:
             "source_gap_seconds": source_gap_seconds,
             "sleep_seconds": sleep_seconds,
         },
+        "telemetry_setup": telemetry_setup_diagnostics(),
         "message_count": len(messages),
         "replay_trace_id": root_trace_id,
         "root_trace_id": root_trace_id,

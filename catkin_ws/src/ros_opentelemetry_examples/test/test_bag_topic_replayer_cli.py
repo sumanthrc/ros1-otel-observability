@@ -657,6 +657,127 @@ def test_bag_topic_replayer_runs_as_plain_executable_without_ros_master():
         assert check_result.returncode == 0, check_result.stderr + check_result.stdout
 
 
+def test_bag_topic_replayer_accepts_cli_and_env_replay_configuration():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_path = Path(temp_dir)
+        cli_manifest = temp_path / "cli-config.json"
+        env_manifest = temp_path / "env-config.json"
+        requested_topic = "/status/cloud_connection"
+
+        cli_result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--topic",
+                requested_topic,
+                "--limit",
+                "2",
+                "--no-preserve-timing",
+                "--otlp-endpoint",
+                "http://collector-cli:4318",
+                "--otlp-traces-endpoint",
+                "http://collector-cli:4318/custom/traces",
+                "--otlp-metrics-endpoint",
+                "http://collector-cli:4318/custom/metrics",
+                "--otlp-logs-endpoint",
+                "http://collector-cli:4318/custom/logs",
+                "--manifest",
+                str(cli_manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert cli_result.returncode == 0, cli_result.stderr + cli_result.stdout
+
+        env_run = env.copy()
+        env_run["BAG_PATH"] = str(bag)
+        env_run["BAG_TOPIC"] = requested_topic
+        env_run["REPLAY_LIMIT"] = "3"
+        env_run["OTEL_EXPORTER_OTLP_ENDPOINT"] = "http://collector-env:4318"
+        env_run["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = (
+            "http://collector-env:4318/custom/traces"
+        )
+        env_run["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = (
+            "http://collector-env:4318/custom/metrics"
+        )
+        env_run["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = (
+            "http://collector-env:4318/custom/logs"
+        )
+
+        env_result = subprocess.run(
+            [
+                str(replayer),
+                "--no-preserve-timing",
+                "--manifest",
+                str(env_manifest),
+            ],
+            cwd=str(root),
+            env=env_run,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=15,
+        )
+
+        assert env_result.returncode == 0, env_result.stderr + env_result.stdout
+
+        with cli_manifest.open(encoding="utf-8") as manifest_file:
+            cli_replay = json.load(manifest_file)
+        with env_manifest.open(encoding="utf-8") as manifest_file:
+            env_replay = json.load(manifest_file)
+
+        assert cli_replay["bag_path"] == str(bag.resolve())
+        assert cli_replay["original_topic"] == requested_topic
+        assert cli_replay["base_status_topic"] == requested_topic
+        assert cli_replay["message_count"] == 2
+        assert cli_replay["replay_mode"] == "first_2"
+        assert cli_replay["telemetry_setup"]["otlp_endpoint"] == (
+            "http://collector-cli:4318"
+        )
+        assert cli_replay["telemetry_setup"]["otlp_traces_endpoint"] == (
+            "http://collector-cli:4318/custom/traces"
+        )
+        assert cli_replay["telemetry_setup"]["otlp_metrics_endpoint"] == (
+            "http://collector-cli:4318/custom/metrics"
+        )
+        assert cli_replay["telemetry_setup"]["otlp_logs_endpoint"] == (
+            "http://collector-cli:4318/custom/logs"
+        )
+
+        assert env_replay["bag_path"] == str(bag.resolve())
+        assert env_replay["original_topic"] == requested_topic
+        assert env_replay["base_status_topic"] == requested_topic
+        assert env_replay["message_count"] == 3
+        assert env_replay["replay_mode"] == "first_3"
+        assert env_replay["telemetry_setup"]["otlp_endpoint"] == (
+            "http://collector-env:4318"
+        )
+        assert env_replay["telemetry_setup"]["otlp_traces_endpoint"] == (
+            "http://collector-env:4318/custom/traces"
+        )
+        assert env_replay["telemetry_setup"]["otlp_metrics_endpoint"] == (
+            "http://collector-env:4318/custom/metrics"
+        )
+        assert env_replay["telemetry_setup"]["otlp_logs_endpoint"] == (
+            "http://collector-env:4318/custom/logs"
+        )
+
+
 def test_bag_manifest_checker_cross_checks_replay_manifest_against_source_rosbag():
     root = _workspace_root()
     replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
