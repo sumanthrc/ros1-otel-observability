@@ -15,6 +15,12 @@ catkin_install_python(
   DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
 )
 
+install(
+  FILES
+    scripts/bag_replay_telemetry.py
+  DESTINATION ${CATKIN_PACKAGE_BIN_DESTINATION}
+)
+
 if(CATKIN_ENABLE_TESTING)
   catkin_add_nosetests(test/test_bag_topic_replayer_cli.py)
 endif()

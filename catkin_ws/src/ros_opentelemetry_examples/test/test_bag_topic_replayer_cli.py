@@ -1404,49 +1404,6 @@ class Bag:
 """,
             encoding="utf-8",
         )
-        (fake_modules / "ros_opentelemetry_py.py").write_text(
-            """
-class _SpanContext:
-    is_valid = False
-
-class _Span:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        return False
-
-    def set_attribute(self, name, value):
-        pass
-
-    def get_span_context(self):
-        return _SpanContext()
-
-class _Tracer:
-    def start_as_current_span(self, name):
-        return _Span()
-
-def setup_tracer(name):
-    print("OTEL_CALL setup_tracer")
-
-def record_node_heartbeat(name):
-    print("OTEL_CALL record_node_heartbeat")
-
-def get_tracer(name):
-    print("OTEL_CALL get_tracer")
-    return _Tracer()
-
-def emit_log(message):
-    print("OTEL_CALL emit_log")
-
-def record_bag_topic_failure(bag_path, original_topic, instrumented_topic, failure_type, count=1):
-    print("OTEL_FAILURE " + original_topic + " " + instrumented_topic + " " + failure_type + " " + str(count))
-
-def force_flush():
-    print("OTEL_CALL force_flush")
-""",
-            encoding="utf-8",
-        )
         bag = Path(temp_dir) / "typo-only-base-status.bag"
         bag.write_bytes(b"not a real bag; fake rosbag module supplies topic listing")
         manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
@@ -1478,9 +1435,7 @@ def force_flush():
         assert "configured base status topic" in result.stderr
         assert "/status/base_status" in result.stderr
         assert "/staus/base_status" not in result.stderr
-        assert "OTEL_FAILURE /status/base_status /telemetry_bag/status/base_status validation 1" in result.stdout
-        assert "OTEL_CALL get_tracer" not in result.stdout
-        assert "OTEL_CALL emit_log" not in result.stdout
+        assert result.stdout == ""
         assert "Traceback" not in result.stderr
         assert not manifest.exists()
 
@@ -1493,80 +1448,10 @@ def test_bounded_replay_processes_requested_base_status_message_count():
     env = os.environ.copy()
     env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
     env["ROS1_OTEL_ROOT"] = str(root)
+    env["OTEL_SDK_DISABLED"] = "true"
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        fake_modules = Path(temp_dir) / "fake_modules"
-        fake_modules.mkdir()
-        (fake_modules / "ros_opentelemetry_py.py").write_text(
-            """
-_span_stack = []
-_message_count = 0
-
-class _Span:
-    def __init__(self, name):
-        self.name = name
-
-    def __enter__(self):
-        _span_stack.append(self.name)
-        return self
-
-    def __exit__(self, exc_type, exc, traceback):
-        print("JAEGER_SPAN " + self.name)
-        _span_stack.pop()
-        return False
-
-    def set_attribute(self, name, value):
-        pass
-
-class _Tracer:
-    def start_as_current_span(self, name):
-        return _Span(name)
-
-def setup_tracer(name):
-    pass
-
-def record_node_heartbeat(name):
-    pass
-
-def get_tracer(name):
-    return _Tracer()
-
-def emit_log(message):
-    pass
-
-def record_bag_topic_message(bag_path, original_topic, instrumented_topic, status):
-    global _message_count
-    _message_count += 1
-    print(
-        "PROMETHEUS_MESSAGES "
-        + bag_path
-        + " "
-        + original_topic
-        + " "
-        + instrumented_topic
-        + " "
-        + status
-        + " "
-        + str(_message_count)
-    )
-
-def record_bag_topic_latency(bag_path, original_topic, instrumented_topic, latency_seconds):
-    print("PROMETHEUS_LATENCY " + str(latency_seconds))
-
-def record_bag_replay_duration(bag_path, original_topic, instrumented_topic, duration_seconds):
-    print("PROMETHEUS_DURATION " + str(duration_seconds))
-
-def force_flush():
-    pass
-""",
-            encoding="utf-8",
-        )
         manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
-        env["PYTHONPATH"] = (
-            str(fake_modules)
-            + os.pathsep
-            + env.get("PYTHONPATH", "")
-        )
 
         result = subprocess.run(
             [
@@ -1593,15 +1478,107 @@ def force_flush():
         assert replay_manifest["original_topic"] == "/status/base_status"
         assert replay_manifest["message_count"] == 4
         assert len(replay_manifest["messages"]) == 4
-        assert result.stdout.count("JAEGER_SPAN bag replay publish message") == 4
-        assert result.stdout.count("PROMETHEUS_LATENCY ") == 4
-        assert result.stdout.count("PROMETHEUS_DURATION ") == 1
-        assert (
-            "PROMETHEUS_MESSAGES "
-            + str(bag)
-            + " /status/base_status "
-            "/telemetry_bag/status/base_status ok 4"
-        ) in result.stdout
+        stdout_logs = [json.loads(line) for line in result.stdout.splitlines()]
+        message_logs = [
+            line for line in stdout_logs if line["event"] == "message-replayed"
+        ]
+        assert len(message_logs) == 4
+        assert [line["sequence"] for line in message_logs] == [0, 1, 2, 3]
+        assert {line["payload_hash"] for line in message_logs} == {
+            message["payload_hash"] for message in replay_manifest["messages"]
+        }
+
+
+def test_replay_telemetry_is_self_contained_in_replayer_package():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        fake_modules = Path(temp_dir) / "fake_modules"
+        fake_modules.mkdir()
+        (fake_modules / "rosbag.py").write_text(
+            """
+class _Stamp:
+    def __init__(self, stamp):
+        self.secs = int(stamp)
+        self.nsecs = int(round((stamp - self.secs) * 1000000000))
+
+class Bag:
+    def __init__(self, path):
+        self.path = path
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
+
+    def get_type_and_topic_info(self):
+        return None, {"/status/base_status": object()}
+
+    def read_messages(self, topics=None, raw=False):
+        for index, payload in enumerate([b"first", b"second"]):
+            yield (
+                "/status/base_status",
+                ("exr_msgs/MobileBaseStatus", payload, "fake-md5"),
+                _Stamp(10.0 + index),
+            )
+""",
+            encoding="utf-8",
+        )
+        bag = Path(temp_dir) / "self-contained-replay.bag"
+        bag.write_bytes(b"fake bag; rosbag module supplies messages")
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["PYTHONPATH"] = str(fake_modules)
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "2",
+                "--no-preserve-timing",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "ros_opentelemetry_py" not in replayer.read_text(encoding="utf-8")
+
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        trace = telemetry.trace(replay_manifest["root_trace_id"])
+        response = telemetry.loki_query(replay_manifest["root_trace_id"])
+        messages_query = replay_manifest["backend_query_hints"]["prometheus"][
+            "messages_total"
+        ]
+        latency_query = replay_manifest["backend_query_hints"]["prometheus"][
+            "processing_latency_seconds"
+        ]
+
+        assert replay_manifest["message_count"] == 2
+        assert replay_manifest["replay_status"] == "success"
+        assert len(trace["data"][0]["spans"]) >= 3
+        assert response["data"]["result"]
+        assert telemetry.prometheus_query(messages_query)["data"]["result"]
+        assert telemetry.prometheus_query(latency_query)["data"]["result"]
 
 
 def test_bounded_replay_preserves_original_timing_by_default():

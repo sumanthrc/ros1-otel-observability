@@ -12,7 +12,8 @@ import rosbag
 from opentelemetry import trace
 from opentelemetry.trace import format_span_id, format_trace_id
 
-import ros_opentelemetry_py as otel
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bag_replay_telemetry as otel
 
 
 DEFAULT_LIMIT = 10
