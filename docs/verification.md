@@ -228,7 +228,7 @@ ros1_otel_rosbag_replay_failures_total{bag_path="/workspace/ros1-otel/exr1-no260
 ```
 
 ```promql
-ros1_otel_ros_bag_topic_latency_seconds{original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status"}
+ros1_otel_rosbag_replay_processing_latency_seconds{bag_path="/workspace/ros1-otel/exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag",original_topic="/status/base_status",instrumented_topic="/telemetry_bag/status/base_status"}
 ```
 
 Cross-check the manifest against the source rosbag:

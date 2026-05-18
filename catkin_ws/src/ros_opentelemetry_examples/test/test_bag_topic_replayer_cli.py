@@ -614,7 +614,7 @@ def record_bag_topic_message(bag_path, original_topic, instrumented_topic, statu
         + str(_message_count)
     )
 
-def record_bag_topic_latency(original_topic, instrumented_topic, latency_seconds):
+def record_bag_topic_latency(bag_path, original_topic, instrumented_topic, latency_seconds):
     print("PROMETHEUS_LATENCY " + str(latency_seconds))
 
 def record_bag_replay_duration(bag_path, original_topic, instrumented_topic, duration_seconds):
@@ -953,6 +953,69 @@ def test_prometheus_exposes_bounded_replay_duration_seconds():
         assert metric["original_topic"] == "/status/base_status"
         assert metric["instrumented_topic"] == "/telemetry_bag/status/base_status"
         assert float(results[0]["value"][1]) > 0.0
+
+
+def test_prometheus_exposes_per_message_replay_processing_latency_seconds():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as telemetry:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = telemetry.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{telemetry.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{telemetry.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{telemetry.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        query = (
+            'ros1_otel_rosbag_replay_processing_latency_seconds{'
+            f'bag_path="{replay_manifest["bag_path"]}",'
+            f'original_topic="{replay_manifest["original_topic"]}",'
+            f'instrumented_topic="{replay_manifest["instrumented_topic"]}"'
+            "}"
+        )
+        response = telemetry.prometheus_query(query)
+        results = response["data"]["result"]
+
+        assert len(results) == 1
+        metric = results[0]["metric"]
+        assert metric["bag_path"] == replay_manifest["bag_path"]
+        assert metric["original_topic"] == "/status/base_status"
+        assert metric["instrumented_topic"] == "/telemetry_bag/status/base_status"
+        assert float(results[0]["value"][1]) >= 0.0
 
 
 def _attribute_value(value):

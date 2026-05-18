@@ -100,6 +100,13 @@ prometheus_duration() {
     | jq -r '[.data.result[]?.value[1] | tonumber] | max // 0'
 }
 
+prometheus_processing_latency() {
+  curl -fsSG \
+    --data-urlencode "query=ros1_otel_rosbag_replay_processing_latency_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
+    "${PROMETHEUS_URL}/api/v1/query" \
+    | jq -r '[.data.result[]?.value[1] | tonumber] | min // -1'
+}
+
 source_ros_setup() {
   [ -f /opt/ros/noetic/setup.bash ] || fail "missing ROS Noetic setup file"
   set +u
@@ -182,6 +189,7 @@ sleep 5
 after_count="$(prometheus_count)"
 after_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTED_TOPIC}")"
 after_duration="$(prometheus_duration)"
+after_processing_latency="$(prometheus_processing_latency)"
 
 if ! python3 - <<PY
 observed = float("${after_count}")
@@ -204,6 +212,14 @@ then
   fail "Prometheus rosbag replay duration metric was missing or non-positive: duration=${after_duration}"
 fi
 
+if ! python3 - <<PY
+latency = float("${after_processing_latency}")
+raise SystemExit(0 if latency >= 0.0 else 1)
+PY
+then
+  fail "Prometheus rosbag replay processing latency metric was missing or negative: latency=${after_processing_latency}"
+fi
+
 if rosrun ros_opentelemetry_examples bag_topic_replayer.py \
   --bag "${BAG_PATH}" \
   --topic "${missing_topic}" \
@@ -223,12 +239,6 @@ PY
 then
   fail "Prometheus rosbag replay failure count did not increase for invalid topic: before=${before_missing_failures} after=${after_missing_failures}"
 fi
-
-curl -fsSG \
-  --data-urlencode "query=ros1_otel_ros_bag_topic_latency_seconds{original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
-  "${PROMETHEUS_URL}/api/v1/query" \
-  | jq -e '.data.result | length > 0' >/dev/null \
-  || fail "missing ros_bag_topic_latency_seconds metric for ${BAG_TOPIC}"
 
 curl -fsSG \
   --data-urlencode "query={service_namespace=\"ros1-otel\"} | trace_id=\"${root_trace_id}\" |= \"${first_payload_hash}\"" \
@@ -254,4 +264,4 @@ curl -fsSG \
     ' >/dev/null \
   || fail "missing Jaeger bag replay trace ${root_trace_id}"
 
-echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} replay_duration_seconds=${after_duration} failure_count=${after_missing_failures}"
+echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} replay_duration_seconds=${after_duration} processing_latency_seconds=${after_processing_latency} failure_count=${after_missing_failures}"

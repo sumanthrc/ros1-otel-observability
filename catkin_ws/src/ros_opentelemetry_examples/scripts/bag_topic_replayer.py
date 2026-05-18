@@ -207,6 +207,7 @@ def main(argv=None) -> int:
                         "processing.latency.seconds", processing_latency_seconds
                     )
                     otel.record_bag_topic_latency(
+                        bag_path,
                         args.topic,
                         instrumented_topic,
                         processing_latency_seconds,
