@@ -78,8 +78,9 @@ def emit_replay_log(message: str, **fields) -> None:
 def main(argv=None) -> int:
     args = parse_args(argv or sys.argv[1:])
     bag_path = os.path.abspath(args.bag)
-    if not os.path.exists(bag_path):
-        raise FileNotFoundError(f"rosbag not found: {bag_path}")
+    if not os.path.isfile(bag_path):
+        print(f"invalid rosbag path: {bag_path}", file=sys.stderr)
+        return 2
 
     otel.setup_tracer("ros1_otel_bag_replayer")
     otel.record_node_heartbeat("ros1_otel_bag_replayer")

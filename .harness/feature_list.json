@@ -14,9 +14,9 @@
         "Confirm the command does not call rostopic, rosrun, rospy.Publisher, or wait for a ROS master.",
         "Confirm the run writes a replay manifest for the processed messages."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T11:44:07Z",
       "last_error": null
     },
     {
