@@ -3,7 +3,6 @@ project(ros_opentelemetry_py)
 
 find_package(catkin REQUIRED COMPONENTS
   rospy
-  ros_opentelemetry_interfaces
 )
 
 catkin_python_setup()

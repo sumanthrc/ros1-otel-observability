@@ -1,9 +1,10 @@
 """ROS 1 Python OpenTelemetry helper API for the Telemetry Slice."""
 
+from dataclasses import dataclass
 import json
 import os
 import time
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 from urllib import request
 
 from opentelemetry import metrics, propagate, trace
@@ -15,7 +16,17 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.trace import format_span_id, format_trace_id
-from ros_opentelemetry_interfaces.msg import KeyValue, TraceMetadata
+
+
+@dataclass
+class KeyValue:
+    key: str
+    value: str
+
+
+@dataclass
+class TraceMetadata:
+    context: List[KeyValue]
 
 _tracer = None
 _meter_provider = None

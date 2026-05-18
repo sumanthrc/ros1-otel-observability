@@ -53,3 +53,37 @@ def test_focused_replay_workspace_has_no_unused_cpp_telemetry_helper_targets():
         assert removed_target not in runtime_verifier
 
     assert "bag_topic_replayer.py" in runtime_verifier
+
+
+def test_focused_replay_workspace_has_no_unused_trace_metadata_interfaces():
+    root = _workspace_root()
+
+    package_result = subprocess.run(
+        ["find", "catkin_ws/src", "-maxdepth", "2", "-name", "package.xml", "-print"],
+        cwd=str(root),
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        timeout=10,
+        check=True,
+    )
+    package_paths = set(package_result.stdout.splitlines())
+
+    assert "catkin_ws/src/ros_opentelemetry_examples/package.xml" in package_paths
+    assert "catkin_ws/src/ros_opentelemetry_py/package.xml" in package_paths
+    assert "catkin_ws/src/ros_opentelemetry_interfaces/package.xml" not in package_paths
+
+    active_catkin_metadata = "\n".join(
+        path.read_text(encoding="utf-8")
+        for pattern in ("*/CMakeLists.txt", "*/package.xml")
+        for path in (root / "catkin_ws/src").glob(pattern)
+    )
+    assert "ros_opentelemetry_interfaces" not in active_catkin_metadata
+    assert "TraceMetadata" not in active_catkin_metadata
+
+    replay_verifier = (root / "scripts/verify_bag_topic_replay.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "bag_topic_replayer.py" in replay_verifier
+    assert "trace_id" in replay_verifier
+    assert "span" in replay_verifier
