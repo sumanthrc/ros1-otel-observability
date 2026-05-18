@@ -146,6 +146,9 @@ def main(argv=None) -> int:
                     span.set_attribute("message_type", message_type)
                     span.set_attribute("message_md5", message_md5)
                     span.set_attribute("payload_hash", message_payload_hash)
+                    span.set_attribute("message.sequence", bag_index)
+                    span.set_attribute("bag.timestamp", bag_time_to_float(stamp))
+                    span.set_attribute("ros.message_type", message_type)
                     emit_replay_log(
                         "Bag topic message processed",
                         original_topic=args.topic,
@@ -164,10 +167,14 @@ def main(argv=None) -> int:
                     otel.record_bag_topic_message(
                         args.topic, instrumented_topic, "ok"
                     )
+                    processing_latency_seconds = time.monotonic() - processing_started
+                    span.set_attribute(
+                        "processing.latency.seconds", processing_latency_seconds
+                    )
                     otel.record_bag_topic_latency(
                         args.topic,
                         instrumented_topic,
-                        time.monotonic() - processing_started,
+                        processing_latency_seconds,
                     )
 
     if not messages:

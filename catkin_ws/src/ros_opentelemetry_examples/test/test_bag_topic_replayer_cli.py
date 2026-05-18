@@ -91,6 +91,13 @@ class _JaegerLikeOtlpEndpoint:
                             "spanID": span.span_id.hex(),
                             "operationName": span.name,
                             "references": references,
+                            "tags": [
+                                {
+                                    "key": attribute.key,
+                                    "value": _attribute_value(attribute.value),
+                                }
+                                for attribute in span.attributes
+                            ],
                         }
                     )
 
@@ -562,3 +569,86 @@ def test_bounded_replay_creates_one_jaeger_root_trace_with_message_children():
         assert {
             span["references"][0]["spanID"] for span in message_spans
         } == {root_spans[0]["spanID"]}
+
+
+def _attribute_value(value):
+    kind = value.WhichOneof("value")
+    if kind == "string_value":
+        return value.string_value
+    if kind == "int_value":
+        return value.int_value
+    if kind == "double_value":
+        return value.double_value
+    if kind == "bool_value":
+        return value.bool_value
+    return None
+
+
+def _span_tags(span):
+    return {tag["key"]: tag["value"] for tag in span["tags"]}
+
+
+def test_bounded_replay_message_spans_include_message_attributes():
+    root = _workspace_root()
+    replayer = root / "catkin_ws/src/ros_opentelemetry_examples/scripts/bag_topic_replayer.py"
+    bag = root / "exr1-no260-xavier_std_bag_2026-05-03-00-44-00_260_low_connection_manual.bag"
+
+    env = os.environ.copy()
+    env["ROS_MASTER_URI"] = "http://127.0.0.1:9"
+    env["ROS1_OTEL_ROOT"] = str(root)
+    env["PYTHONPATH"] = os.pathsep.join(
+        [
+            str(root / "catkin_ws/src/ros_opentelemetry_py/src"),
+            str(root / "catkin_ws/devel/lib/python3/dist-packages"),
+            env.get("PYTHONPATH", ""),
+        ]
+    )
+
+    with tempfile.TemporaryDirectory() as temp_dir, _JaegerLikeOtlpEndpoint() as jaeger:
+        manifest = Path(temp_dir) / "bag-replay-status_base_status.json"
+        env["OTEL_EXPORTER_OTLP_ENDPOINT"] = jaeger.url
+        env["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = f"{jaeger.url}/v1/traces"
+        env["OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"] = f"{jaeger.url}/v1/metrics"
+        env["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"] = f"{jaeger.url}/v1/logs"
+
+        result = subprocess.run(
+            [
+                str(replayer),
+                "--bag",
+                str(bag),
+                "--limit",
+                "3",
+                "--manifest",
+                str(manifest),
+            ],
+            cwd=str(root),
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=30,
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        with manifest.open(encoding="utf-8") as manifest_file:
+            replay_manifest = json.load(manifest_file)
+
+        trace = jaeger.trace(replay_manifest["root_trace_id"])
+        message_spans = [
+            span
+            for span in trace["data"][0]["spans"]
+            if span["operationName"] == "bag replay publish message"
+        ]
+        span_tags = [_span_tags(span) for span in message_spans]
+
+        assert len(span_tags) == replay_manifest["message_count"] == 3
+        assert [tags["message.sequence"] for tags in span_tags] == [0, 1, 2]
+        assert [
+            tags["bag.timestamp"] for tags in span_tags
+        ] == [message["bag_stamp"] for message in replay_manifest["messages"]]
+        assert all(tags["ros.message_type"] for tags in span_tags)
+        assert all(
+            isinstance(tags["processing.latency.seconds"], float)
+            and tags["processing.latency.seconds"] >= 0.0
+            for tags in span_tags
+        )
