@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CATKIN_WS="${CATKIN_WS:-${ROOT_DIR}/catkin_ws}"
-RUN_ID="${RUN_ID:-dev-check-$(date +%s)}"
+REPLAY_LIMIT="${REPLAY_LIMIT:-10}"
 
 fail() {
   local step="$1"
@@ -54,8 +54,8 @@ fi
 run_step "catkin test result summary" catkin_test_results "${CATKIN_WS}/build"
 
 echo "==> telemetry verification"
-echo "RUN_ID=${RUN_ID}"
-RUN_ID="${RUN_ID}" "${ROOT_DIR}/scripts/verify_telemetry_slice.sh" \
-  || fail "telemetry verification" "Command: RUN_ID=${RUN_ID} ${ROOT_DIR}/scripts/verify_telemetry_slice.sh"
+echo "REPLAY_LIMIT=${REPLAY_LIMIT}"
+REPLAY_LIMIT="${REPLAY_LIMIT}" "${ROOT_DIR}/scripts/verify_bag_topic_replay.sh" \
+  || fail "telemetry verification" "Command: REPLAY_LIMIT=${REPLAY_LIMIT} ${ROOT_DIR}/scripts/verify_bag_topic_replay.sh"
 
-echo "dev_check: all checks passed for RUN_ID=${RUN_ID}"
+echo "dev_check: all checks passed for rosbag replay verification"

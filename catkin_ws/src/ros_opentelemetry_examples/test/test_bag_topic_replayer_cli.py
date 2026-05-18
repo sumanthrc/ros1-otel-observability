@@ -558,13 +558,22 @@ def _run_documented_replay_verifier_command(root, stack, temp_path, command):
     calls = temp_path / "rosrun-calls.log"
 
     (bin_dir / "catkin").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    (bin_dir / "catkin_test_results").write_text(
+        "#!/usr/bin/env bash\nexit 0\n",
+        encoding="utf-8",
+    )
     (bin_dir / "roscore").write_text("#!/usr/bin/env bash\nsleep 60\n", encoding="utf-8")
     (bin_dir / "rosservice").write_text(
-        "#!/usr/bin/env bash\nprintf '/rosout/get_loggers\\n'\n",
+        "#!/usr/bin/env bash\nprintf '/rosout/get_loggers\\n/telemetry_echo\\n'\n",
         encoding="utf-8",
     )
     (bin_dir / "rostopic").write_text(
-        "#!/usr/bin/env bash\nprintf '/telemetry_bag/status/base_status\\n'\n",
+        (
+            "#!/usr/bin/env bash\n"
+            "printf '/telemetry_bag/status/base_status\\n"
+            "/telemetry_topic\\n"
+            "/telemetry_action/status\\n'\n"
+        ),
         encoding="utf-8",
     )
     (bin_dir / "rosrun").write_text(
@@ -587,8 +596,9 @@ exit 1
     bash_env = temp_path / "bash-env.sh"
     bash_env.write_text(
         f"""catkin() {{ return 0; }}
-rosservice() {{ printf '/rosout/get_loggers\\n'; }}
-rostopic() {{ printf '/telemetry_bag/status/base_status\\n'; }}
+catkin_test_results() {{ return 0; }}
+rosservice() {{ printf '/rosout/get_loggers\\n/telemetry_echo\\n'; }}
+rostopic() {{ printf '/telemetry_bag/status/base_status\\n/telemetry_topic\\n/telemetry_action/status\\n'; }}
 roscore() {{ sleep 60; }}
 rosrun() {{
   printf '%s\\n' "$*" >> "{calls}"
@@ -699,6 +709,54 @@ def test_readme_documents_one_command_for_replay_verification_loop():
         assert stack.loki_queries
         assert stack.jaeger_queries
         assert "/api/dashboards/uid/ros1-rosbag-replay" in stack.grafana_dashboard_paths
+
+
+def test_default_development_check_runs_bounded_rosbag_replay_verification():
+    root = _workspace_root()
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        result, calls = _run_documented_replay_verifier_command(
+            root,
+            stack,
+            Path(temp_dir),
+            str(root / "scripts/dev_check.sh"),
+        )
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "Bag topic replay verified" in result.stdout
+        assert "dev_check: all checks passed" in result.stdout
+
+        rosrun_calls = calls.read_text(encoding="utf-8")
+        assert "bag_topic_replayer.py" in rosrun_calls
+        assert "--limit 10" in rosrun_calls
+        invoked_nodes = {
+            call.split()[1]
+            for call in rosrun_calls.splitlines()
+            if call.startswith("ros_opentelemetry_examples ")
+        }
+        for obsolete_demo in (
+            "service_server",
+            "service_client.py",
+            "topic_subscriber",
+            "topic_publisher.py",
+            "action_server",
+            "action_client.py",
+        ):
+            assert obsolete_demo not in invoked_nodes
+
+    with tempfile.TemporaryDirectory() as temp_dir, _ReplayVerificationStack(root) as stack:
+        stack.prometheus_replay_metrics_available = False
+        failed_result, _calls = _run_documented_replay_verifier_command(
+            root,
+            stack,
+            Path(temp_dir),
+            str(root / "scripts/dev_check.sh"),
+        )
+
+        assert failed_result.returncode != 0
+        assert "telemetry verification failed" in failed_result.stderr
+        assert "verify_bag_topic_replay" in failed_result.stderr
+        assert "ros1_otel_rosbag_replay_messages_total" in failed_result.stderr
 
 
 def test_documented_replay_verifier_queries_all_backends_for_bounded_replay():

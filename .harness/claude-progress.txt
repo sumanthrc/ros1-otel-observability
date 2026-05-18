@@ -157,6 +157,11 @@
 ---
 [2026-05-18T14:34:58Z] [coding_agent] [F027] Kept init.sh --check as a fast startup smoke check.
   files_changed: init.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
-  git_sha: pending
+  git_sha: 317f58e
   notes: Acceptance test invokes ./init.sh --check from the repo root, confirms it exits 0 under the 10 second timeout, verifies a synthetic workspace --check does not run heavier scripts, and confirms plain ./init.sh delegates to scripts/verify_bag_topic_replay.sh instead of scripts/dev_check.sh. Verified RED failure on dev_check delegation, GREEN focused pytest, catkin build --catkin-make-args run_tests, sourced catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
+---
+[2026-05-18T14:49:04Z] [coding_agent] [F028] Made the default development check run rosbag replay verification.
+  files_changed: scripts/dev_check.sh, catkin_ws/src/ros_opentelemetry_examples/test/test_bag_topic_replayer_cli.py, .harness/feature_list.json
+  git_sha: pending
+  notes: Acceptance test invokes scripts/dev_check.sh as the public default development check under a deterministic fake ROS/backend stack, confirms it calls the bounded rosbag replay verifier with limit 10, rejects obsolete service/topic/action demo node invocations, and confirms replay verification failures surface replay metric evidence. Verified RED failure on legacy verify_telemetry_slice.sh delegation, GREEN focused pytest, sourced full replayer pytest file, catkin build --catkin-make-args run_tests, catkin_test_results catkin_ws/build, scripts/check_agent_sandbox.sh, and ./init.sh --check.
 ---
