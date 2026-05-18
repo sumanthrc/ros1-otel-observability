@@ -133,6 +133,7 @@ def main(argv=None) -> int:
             return 1
 
         tracer = otel.get_tracer("ros1_otel_bag_replayer")
+        replay_started = time.monotonic()
         with tracer.start_as_current_span("bag replay topic") as root_span:
             root_span.set_attribute("original_topic", args.topic)
             root_span.set_attribute("instrumented_topic", instrumented_topic)
@@ -210,6 +211,17 @@ def main(argv=None) -> int:
                         instrumented_topic,
                         processing_latency_seconds,
                     )
+            if messages:
+                replay_duration_seconds = time.monotonic() - replay_started
+                root_span.set_attribute(
+                    "replay.duration.seconds", replay_duration_seconds
+                )
+                otel.record_bag_replay_duration(
+                    bag_path,
+                    args.topic,
+                    instrumented_topic,
+                    replay_duration_seconds,
+                )
             emit_replay_log(
                 "Bag replay completed",
                 event="replay-complete",

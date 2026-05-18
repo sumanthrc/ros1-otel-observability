@@ -205,5 +205,6 @@ def test_setup_tracer_creates_expected_service_metric_names():
     assert ("counter", "ros_service_requests", None) in created
     assert ("counter", "rosbag_replay_messages", None) in created
     assert ("counter", "rosbag_replay_failures", None) in created
+    assert ("gauge", "rosbag_replay_duration_seconds", "s") in created
     assert ("gauge", "ros_service_latency_seconds", "s") in created
     assert ("gauge", "ros_node_heartbeat_unixtime", None) in created

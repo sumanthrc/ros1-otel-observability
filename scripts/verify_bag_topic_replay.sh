@@ -93,6 +93,13 @@ prometheus_failure_count() {
     | jq -r '[.data.result[]?.value[1] | tonumber] | add // 0'
 }
 
+prometheus_duration() {
+  curl -fsSG \
+    --data-urlencode "query=ros1_otel_rosbag_replay_duration_seconds{bag_path=\"${BAG_PATH}\",original_topic=\"${BAG_TOPIC}\",instrumented_topic=\"${INSTRUMENTED_TOPIC}\"}" \
+    "${PROMETHEUS_URL}/api/v1/query" \
+    | jq -r '[.data.result[]?.value[1] | tonumber] | max // 0'
+}
+
 source_ros_setup() {
   [ -f /opt/ros/noetic/setup.bash ] || fail "missing ROS Noetic setup file"
   set +u
@@ -174,6 +181,7 @@ sleep 5
 
 after_count="$(prometheus_count)"
 after_success_failures="$(prometheus_failure_count "${BAG_TOPIC}" "${INSTRUMENTED_TOPIC}")"
+after_duration="$(prometheus_duration)"
 
 if ! python3 - <<PY
 observed = float("${after_count}")
@@ -186,6 +194,14 @@ fi
 
 if [ "${after_success_failures}" != "${before_success_failures}" ]; then
   fail "Prometheus rosbag replay failure count changed during successful replay: before=${before_success_failures} after=${after_success_failures}"
+fi
+
+if ! python3 - <<PY
+duration = float("${after_duration}")
+raise SystemExit(0 if duration > 0.0 else 1)
+PY
+then
+  fail "Prometheus rosbag replay duration metric was missing or non-positive: duration=${after_duration}"
 fi
 
 if rosrun ros_opentelemetry_examples bag_topic_replayer.py \
@@ -238,4 +254,4 @@ curl -fsSG \
     ' >/dev/null \
   || fail "missing Jaeger bag replay trace ${root_trace_id}"
 
-echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} failure_count=${after_missing_failures}"
+echo "Bag topic replay verified manifest=${manifest_output} root_trace_id=${root_trace_id} message_count=${message_count} prometheus_count=${after_count} replay_duration_seconds=${after_duration} failure_count=${after_missing_failures}"

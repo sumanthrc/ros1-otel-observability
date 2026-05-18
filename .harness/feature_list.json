@@ -190,9 +190,9 @@
         "Confirm the metric is present with bag and topic labels.",
         "Confirm the value is positive for the completed replay."
       ],
-      "passes": false,
-      "attempts": 0,
-      "last_attempt_at": null,
+      "passes": true,
+      "attempts": 1,
+      "last_attempt_at": "2026-05-18T12:36:28Z",
       "last_error": null
     },
     {

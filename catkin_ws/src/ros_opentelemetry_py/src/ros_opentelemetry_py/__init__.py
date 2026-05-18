@@ -23,10 +23,12 @@ _component_name = "ros1_otel"
 _request_counter = None
 _bag_topic_counter = None
 _bag_topic_failure_counter = None
+_bag_replay_duration_gauge = None
 _latency_gauge = None
 _bag_topic_latency_gauge = None
 _last_latency: Dict[str, float] = {}
 _last_bag_topic_latency: Dict[str, float] = {}
+_last_bag_replay_duration: Dict[str, float] = {}
 _heartbeat: Dict[str, float] = {}
 _bag_topic_counts: Dict[str, int] = {}
 
@@ -43,7 +45,7 @@ def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
 
 def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> None:
     global _tracer, _meter_provider, _component_name, _request_counter, _bag_topic_counter
-    global _bag_topic_failure_counter
+    global _bag_topic_failure_counter, _bag_replay_duration_gauge
     global _latency_gauge, _bag_topic_latency_gauge
     _component_name = component_name
 
@@ -73,6 +75,23 @@ def setup_tracer(component_name: str, otlp_endpoint: Optional[str] = None) -> No
         _request_counter = meter.create_counter("ros_service_requests")
         _bag_topic_counter = meter.create_counter("rosbag_replay_messages")
         _bag_topic_failure_counter = meter.create_counter("rosbag_replay_failures")
+        _bag_replay_duration_gauge = meter.create_observable_gauge(
+            "rosbag_replay_duration_seconds",
+            callbacks=[
+                lambda _options: [
+                    metrics.Observation(
+                        value,
+                        {
+                            "bag_path": key.split("\x1f", 2)[0],
+                            "original_topic": key.split("\x1f", 2)[1],
+                            "instrumented_topic": key.split("\x1f", 2)[2],
+                        },
+                    )
+                    for key, value in _last_bag_replay_duration.items()
+                ]
+            ],
+            unit="s",
+        )
         _latency_gauge = meter.create_observable_gauge(
             "ros_service_latency_seconds",
             callbacks=[
@@ -247,6 +266,16 @@ def record_bag_topic_latency(
 ) -> None:
     key = "\x1f".join([original_topic, instrumented_topic])
     _last_bag_topic_latency[key] = latency_seconds
+
+
+def record_bag_replay_duration(
+    bag_path: str,
+    original_topic: str,
+    instrumented_topic: str,
+    duration_seconds: float,
+) -> None:
+    key = "\x1f".join([bag_path, original_topic, instrumented_topic])
+    _last_bag_replay_duration[key] = duration_seconds
 
 
 def force_flush() -> None:
