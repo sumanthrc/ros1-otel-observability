@@ -1,3 +1,8 @@
+/.catkin_tools/
+/build/
+/devel/
+/install/
+/logs/
 .ros/
 catkin_ws/build/
 catkin_ws/devel/
@@ -8,6 +13,8 @@ catkin_ws/src/**/msg_gen/
 catkin_ws/src/**/srv_gen/
 catkin_ws/src/**/action_gen/
 catkin_ws/src/**/cmake-build-*/
+catkin_ws/src/grpc_client/scripts/*_pb2.py
+catkin_ws/src/grpc_client/scripts/*_pb2_grpc.py
 *.pyc
 *.pyo
 __pycache__/
@@ -35,3 +42,5 @@ credentials.json
 .harness/state/
 .harness/*_state.json
 .harness/orchestrator_state.json
+.claude
+.harness

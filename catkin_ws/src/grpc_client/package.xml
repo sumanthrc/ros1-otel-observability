@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>grpc_client</name>
+  <version>0.1.0</version>
+  <description>Child span node — simulates gRPC cloud send with configurable latency and failure rate.</description>
+  <maintainer email="dev@example.com">ros1-otel</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+  <build_depend>rospy</build_depend>
+  <build_depend>ros1_otel_pipeline_msgs</build_depend>
+  <exec_depend>rospy</exec_depend>
+  <exec_depend>ros_opentelemetry_py</exec_depend>
+  <exec_depend>ros1_otel_pipeline_msgs</exec_depend>
+</package>

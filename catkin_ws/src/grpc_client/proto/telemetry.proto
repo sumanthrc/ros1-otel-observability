@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package telemetry;
+
+service RobotTelemetry {
+  rpc SendBaseStatus(BaseStatusRequest) returns (BaseStatusResponse);
+}
+
+message BaseStatusRequest {
+  float  battery_voltage             = 1;
+  float  battery_charge_percentage   = 2;
+  float  charge_current              = 3;
+  bool   docked                      = 4;
+  bool   charging                    = 5;
+  bool   charger_fault               = 6;
+  bool   emergency_switch_pressed    = 7;
+  bool   motor_relay_enabled         = 8;
+  uint32 motion_state                = 9;
+  float  pcb_temperature             = 10;
+  string node_id                     = 11;
+  double received_at                 = 12;
+}
+
+message BaseStatusResponse {
+  string status  = 1;  // "OK" | "ERROR"
+  string message = 2;
+}

@@ -51,7 +51,7 @@ When a valid active span exists, traced loggers prefix ROS log messages with:
 [trace_id=<32 lowercase hex chars> span_id=<16 lowercase hex chars>]
 ```
 
-The collector can tail normal ROS logs and parse those IDs so Loki/Grafana can correlate logs with traces.
+The collector can tail normal ROS logs and parse those IDs so the configured log backend and Grafana can correlate logs with traces.
 
 **Collector boundary**
 
@@ -59,24 +59,24 @@ ROS nodes export telemetry to the OpenTelemetry Collector. The collector owns ba
 
 - traces to Jaeger
 - metrics to Prometheus-compatible scraping/export
-- logs to Loki
+- logs to the configured log backend; this workspace currently uses Elasticsearch/Kibana
 
-Do not couple ROS 1 libraries directly to Grafana, Jaeger, Prometheus, or Loki APIs.
+Do not couple ROS 1 libraries directly to Grafana, Jaeger, Prometheus, Elasticsearch, Kibana, or other log-backend APIs.
 
-**First slice pattern**
+**Live pipeline pattern**
 
-The ROS 2 example proves cross-language propagation with a Python producer and C++ consumer. The ROS 1 Telemetry Slice keeps that shape but uses a smaller service flow:
+The ROS 2 example proves cross-language propagation with a Python producer and C++ consumer. The retained ROS 1 workspace applies that shape to the live `gpio_node` pipeline:
 
-1. Python service client starts a root span.
-2. Python client injects `TraceMetadata` into the service request.
-3. C++ service server extracts the trace context.
-4. C++ server creates child spans and traced logs.
-5. Metrics report request count, request latency, and node health.
-6. Verification queries Jaeger, Loki, Prometheus, and Grafana APIs.
+1. `gpio_node` starts a root span for each `/status/base_status` message.
+2. `gpio_node` injects `TraceMetadata` into `MonitoredStatus`.
+3. Python and C++ consumers extract the trace context.
+4. Consumers create child spans and traced logs.
+5. Metrics report battery state, node heartbeat, decisions, gRPC failures, and aggregation latency.
+6. Verification queries Jaeger, Elasticsearch/Kibana, Prometheus, and Grafana APIs.
 
 ## What Not To Carry Forward
 
 - Do not use ROS 2 build tooling: `ament`, `rosidl`, `colcon`, `rclpy`, `rclcpp`, or `ros2 launch`.
 - Do not port the full KUKA/MoveIt example as the first slice.
-- Do not copy the SigNoz deployment; the ROS 1 stack uses Jaeger, Prometheus, Loki, and Grafana.
+- Do not copy the SigNoz deployment; the ROS 1 stack uses Jaeger, Prometheus, Elasticsearch/Kibana, and Grafana.
 - Do not mount the parent `opentelemetry/` directory into the agent dev container.

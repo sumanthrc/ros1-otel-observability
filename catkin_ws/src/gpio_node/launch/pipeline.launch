@@ -1,0 +1,37 @@
+<launch>
+  <!-- OTel collector endpoint (HTTP for Python, gRPC for C++) -->
+  <arg name="otlp_http_endpoint" default="$(optenv OTEL_EXPORTER_OTLP_ENDPOINT http://otel-collector:4318)"/>
+  <arg name="otlp_grpc_endpoint" default="$(optenv OTLP_GRPC_ENDPOINT otel-collector:4317)"/>
+
+  <!-- gRPC stub server — start before grpc_client connects -->
+  <arg name="grpc_stub_port" default="50051"/>
+  <node pkg="grpc_client" type="stub_server.py" name="grpc_stub_server" output="screen">
+    <env name="GRPC_STUB_PORT" value="$(arg grpc_stub_port)"/>
+    <env name="OTEL_EXPORTER_OTLP_ENDPOINT" value="$(arg otlp_http_endpoint)"/>
+  </node>
+
+  <!-- ── Python nodes ── -->
+
+  <node pkg="gpio_node" type="gpio_node.py" name="gpio_node" output="screen">
+    <env name="OTEL_EXPORTER_OTLP_ENDPOINT" value="$(arg otlp_http_endpoint)"/>
+  </node>
+
+  <node pkg="charge_control" type="charge_control.py" name="charge_control" output="screen">
+    <env name="OTEL_EXPORTER_OTLP_ENDPOINT" value="$(arg otlp_http_endpoint)"/>
+  </node>
+
+  <node pkg="grpc_client" type="grpc_client.py" name="grpc_client" output="screen">
+    <env name="OTEL_EXPORTER_OTLP_ENDPOINT" value="$(arg otlp_http_endpoint)"/>
+    <env name="GRPC_STUB_PORT" value="$(arg grpc_stub_port)"/>
+  </node>
+
+  <!-- ── C++ nodes ── -->
+
+  <node pkg="health_monitor" type="health_monitor_node" name="health_monitor" output="screen">
+    <param name="otlp_grpc_endpoint" value="$(arg otlp_grpc_endpoint)"/>
+  </node>
+
+  <node pkg="monitoring_aggregator" type="monitoring_aggregator_node" name="monitoring_aggregator" output="screen">
+    <param name="otlp_grpc_endpoint" value="$(arg otlp_grpc_endpoint)"/>
+  </node>
+</launch>

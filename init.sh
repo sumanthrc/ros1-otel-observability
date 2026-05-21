@@ -7,15 +7,22 @@ usage() {
   cat <<'EOF'
 Usage:
   ./init.sh --check   Fast workspace health check
-  ./init.sh           Run the rosbag replay telemetry verification loop
+  ./init.sh           Run the live gpio_node pipeline developer check
 EOF
 }
 
 check_workspace() {
   test -d "${ROOT_DIR}/.harness"
   test -d "${ROOT_DIR}/catkin_ws/src"
-  test -d "${ROOT_DIR}/tests"
-  test -x "${ROOT_DIR}/scripts/verify_bag_topic_replay.sh"
+  test -x "${ROOT_DIR}/scripts/check_agent_sandbox.sh"
+  test -x "${ROOT_DIR}/scripts/dev_check.sh"
+  test -f "${ROOT_DIR}/catkin_ws/src/gpio_node/scripts/gpio_node.py"
+  test -f "${ROOT_DIR}/catkin_ws/src/gpio_node/launch/pipeline.launch"
+  test -f "${ROOT_DIR}/catkin_ws/src/exr_msgs/msg/MobileBaseStatus.msg"
+  test -f "${ROOT_DIR}/catkin_ws/src/ros1_otel_pipeline_msgs/msg/MonitoredStatus.msg"
+  test -f "${ROOT_DIR}/catkin_ws/src/ros_opentelemetry_interfaces/msg/TraceMetadata.msg"
+  test -f "${ROOT_DIR}/observability/otel-collector.yaml"
+  test -f "${ROOT_DIR}/observability/prometheus.yml"
 
   if [ -f /opt/ros/noetic/setup.bash ]; then
     set +u
@@ -35,7 +42,7 @@ case "${1:-}" in
     usage
     ;;
   "")
-    exec "${ROOT_DIR}/scripts/verify_bag_topic_replay.sh"
+    exec "${ROOT_DIR}/scripts/dev_check.sh"
     ;;
   *)
     usage >&2

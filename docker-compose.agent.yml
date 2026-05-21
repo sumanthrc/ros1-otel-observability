@@ -8,13 +8,15 @@ services:
     environment:
       - ROS_LOG_DIR=/workspace/ros1-otel/.ros/log
       - ROS_MASTER_URI=http://localhost:11311
-      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
-      - OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://otel-collector:4318/v1/traces
-      - OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://otel-collector:4318/v1/metrics
-      - OTEL_EXPORTER_OTLP_LOGS_ENDPOINT=http://otel-collector:4318/v1/logs
+      # Per-node endpoints come from pipeline.launch:
+      #   Python nodes: OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 (HTTP)
+      #   C++ nodes:    rosparam otlp_grpc_endpoint=otel-collector:4317 (gRPC)
+      # Do not set OTEL_EXPORTER_OTLP_*_ENDPOINT here — the C++ gRPC exporter
+      # will pick them up and try gRPC against the HTTP port (4318).
       - JAEGER_URL=http://jaeger:16686
       - PROMETHEUS_URL=http://prometheus:9090
-      - LOKI_URL=http://loki:3100
+      - ELASTICSEARCH_URL=http://elasticsearch:9200
+      - KIBANA_URL=http://kibana:5601
       - GRAFANA_URL=http://grafana:3000
       - HOME=/workspace/ros1-otel/.home
       - CODEX_HOME=/workspace/ros1-otel/.codex

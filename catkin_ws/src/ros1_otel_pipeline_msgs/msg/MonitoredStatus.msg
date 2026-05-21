@@ -1,0 +1,4 @@
+exr_msgs/MobileBaseStatus payload
+ros_opentelemetry_interfaces/TraceMetadata trace_metadata
+string node_id
+float64 received_at

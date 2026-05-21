@@ -1,20 +1,104 @@
 services:
+  elasticsearch:
+    image: ${ELASTICSEARCH_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:8.13.4}
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+      - cluster.name=ros1-otel-es
+    ports:
+      - "9200:9200"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://localhost:9200/_cluster/health' | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    networks:
+      - ros1-otel-net
+
+  kibana:
+    image: ${KIBANA_IMAGE:-docker.elastic.co/kibana/kibana:8.13.4}
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - TELEMETRY_ENABLED=false
+    ports:
+      - "5601:5601"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:5601/api/status > /dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
+    networks:
+      - ros1-otel-net
+
+  elasticsearch-setup:
+    image: ${CURL_IMAGE:-curlimages/curl:8.7.1}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        curl -fsS -X PUT http://elasticsearch:9200/_ingest/pipeline/otel-logs-pipeline \
+          -H 'Content-Type: application/json' \
+          -d '{
+            "processors": [{
+              "script": {
+                "lang": "painless",
+                "source": "Map attrs = ctx.resource?.attributes; if (attrs != null) { String ns = attrs.get(\"service.namespace\"); if (ns != null) ctx[\"service.namespace\"] = ns; String svc = attrs.get(\"service.name\"); if (svc != null) ctx[\"service.name\"] = svc; String ver = attrs.get(\"service.version\"); if (ver != null) ctx[\"service.version\"] = ver; String iid = attrs.get(\"service.instance.id\"); if (iid != null) ctx[\"service.instance.id\"] = iid; } Map la = ctx.attributes; if (la != null) { String tid = la.get(\"trace_id\"); if (tid != null) ctx[\"trace.id\"] = tid; String sid = la.get(\"span_id\"); if (sid != null) ctx[\"span.id\"] = sid; String svc2 = la.get(\"service_name\"); if (svc2 != null) ctx[\"service.name\"] = svc2; String ver2 = la.get(\"service_version\"); if (ver2 != null) ctx[\"service.version\"] = ver2; String iid2 = la.get(\"service_instance_id\"); if (iid2 != null) ctx[\"service.instance.id\"] = iid2; } Map body = ctx.body; if (body != null) { String txt = body.get(\"text\"); if (txt != null) ctx[\"message\"] = txt; } String sev = ctx.severity_text; if (sev != null) ctx[\"log.level\"] = sev;"
+              }
+            }]
+          }'
+        curl -fsS -X PUT http://elasticsearch:9200/_index_template/otel-logs-template \
+          -H 'Content-Type: application/json' \
+          -d '{
+            "index_patterns": ["otel-logs*"],
+            "data_stream": {},
+            "template": {
+              "settings": {
+                "number_of_shards": 1,
+                "number_of_replicas": 0,
+                "default_pipeline": "otel-logs-pipeline"
+              }
+            }
+          }'
+        curl -fsS -X PUT http://elasticsearch:9200/_data_stream/otel-logs || true
+        echo "elasticsearch-setup: otel-logs data stream ready"
+    restart: "on-failure"
+    networks:
+      - ros1-otel-net
+
+  kibana-setup:
+    image: ${CURL_IMAGE:-curlimages/curl:8.7.1}
+    depends_on:
+      kibana:
+        condition: service_healthy
+    volumes:
+      - ./observability/kibana:/kibana:ro
+    entrypoint: ["/bin/sh", "/kibana/setup.sh"]
+    restart: "on-failure"
+    networks:
+      - ros1-otel-net
+
   jaeger:
     image: ${JAEGER_IMAGE:-jaegertracing/all-in-one:latest}
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
+      SPAN_STORAGE_TYPE: elasticsearch
+      ES_SERVER_URLS: http://elasticsearch:9200
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
     ports:
       - "16686:16686"
-    networks:
-      - ros1-otel-net
-
-  loki:
-    image: ${LOKI_IMAGE:-grafana/loki:latest}
-    command: ["-config.file=/etc/loki/local-config.yaml"]
-    volumes:
-      - ./observability/loki-config.yaml:/etc/loki/local-config.yaml:ro
-    ports:
-      - "3100:3100"
     networks:
       - ros1-otel-net
 
@@ -22,11 +106,18 @@ services:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:latest}
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     depends_on:
-      - jaeger
-      - loki
+      jaeger:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+      elasticsearch-setup:
+        condition: service_completed_successfully
     volumes:
       - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
       - ./.ros/log:/workspace/ros1-otel/.ros/log:ro
+      - /:/hostfs:ro
+    environment:
+      - OTEL_RESOURCE_ATTRIBUTES=host.name=${HOSTNAME:-ros1-otel-host},os.type=linux
     ports:
       - "4317:4317"
       - "4318:4318"
@@ -51,9 +142,12 @@ services:
   grafana:
     image: ${GRAFANA_IMAGE:-grafana/grafana:latest}
     depends_on:
-      - jaeger
-      - loki
-      - prometheus
+      jaeger:
+        condition: service_started
+      elasticsearch:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
@@ -69,3 +163,6 @@ services:
 networks:
   ros1-otel-net:
     name: ros1-otel-net
+
+volumes:
+  es-data:

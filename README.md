@@ -1,17 +1,22 @@
 # ros1-otel
 
-Native ROS 1 telemetry workspace being refactored into a focused rosbag telemetry replayer.
+Native ROS 1 telemetry workspace for the live `gpio_node` pipeline.
 
-The workspace is intentionally self-contained so an isolated agent dev container can mount only this directory and still access the local skills, glossary, ADRs, Docker setup, catkin packages, and verification loop.
+The retained project instruments `/status/base_status` messages, starts the root OpenTelemetry span in `gpio_node`, republishes trace-aware `MonitoredStatus` messages on `/monitored/base_status`, and exports traces, metrics, and logs through the OpenTelemetry Collector.
 
 ## Layout
 
 - `catkin_ws/` - ROS Noetic catkin workspace.
-- `docker/` - isolated agent dev container image and entrypoint.
-- `observability/` - OpenTelemetry Collector, Prometheus, Loki, and Grafana configuration.
-- `scripts/verify_bag_topic_replay.sh` - deterministic Verification Replay loop for the Base Status Topic.
-- `.agents/skills/` - curated local skill copies for isolated agents.
-- `CONTEXT.md` and `docs/adr/` - local glossary and decisions.
+- `catkin_ws/src/gpio_node/` - root span producer for base-status telemetry.
+- `catkin_ws/src/exr_msgs/` - recreated `MobileBaseStatus` message used by `gpio_node`.
+- `catkin_ws/src/ros1_otel_pipeline_msgs/` - `MonitoredStatus` payload plus trace metadata.
+- `catkin_ws/src/ros_opentelemetry_interfaces/` - trace context carrier messages.
+- `catkin_ws/src/ros_opentelemetry_py/` and `catkin_ws/src/ros_opentelemetry_cpp/` - OpenTelemetry helpers for Python and C++ nodes.
+- `catkin_ws/src/charge_control/`, `catkin_ws/src/grpc_client/`, `catkin_ws/src/health_monitor/`, `catkin_ws/src/monitoring_aggregator/` - downstream live-pipeline consumers.
+- `observability/` - OpenTelemetry Collector, Prometheus, Elasticsearch/Kibana, and Grafana configuration.
+- `scripts/check_agent_sandbox.sh` and `scripts/dev_check.sh` - default workspace checks.
+- `.agents/skills/` - local skill copies for isolated agents.
+- `CONTEXT.md` - domain glossary for this workspace.
 
 ## Host Startup
 
@@ -28,15 +33,11 @@ docker compose -f docker-compose.agent.yml up -d --build
 docker compose -f docker-compose.agent.yml exec agent bash
 ```
 
-Before asking Codex to work on implementation, verify the container boundary:
+Before implementation work, verify the container boundary:
 
 ```bash
 docker compose -f docker-compose.agent.yml exec agent scripts/check_agent_sandbox.sh
 ```
-
-This should confirm the agent is non-root, can write only to the mounted workspace, cannot see the host Docker socket, and has Codex state scoped under the workspace.
-
-The agent container also runs with a read-only root filesystem, dropped Linux capabilities, and `no-new-privileges`; `/tmp` and `/var/tmp` are tmpfs scratch spaces.
 
 The agent image includes Codex CLI. Provide authentication at runtime, not in the image:
 
@@ -48,98 +49,74 @@ docker compose -f docker-compose.agent.yml exec agent codex --version
 
 Alternatively, run `codex --login` inside the container. The compose file sets `HOME=/workspace/ros1-otel/.home`, and `.home/` is ignored so CLI login state is not committed.
 
-Spawn an interactive Codex agent inside the isolated workspace:
+## Live Pipeline
 
-```bash
-docker compose -f docker-compose.agent.yml exec agent codex
-```
-
-For non-interactive runs, use the CLI execution mode available in your installed Codex version:
-
-```bash
-docker compose -f docker-compose.agent.yml exec agent codex exec \
-  "Read AGENTS.md, then run scripts/verify_bag_topic_replay.sh and fix the first failing telemetry assertion."
-```
-
-Run one write-capable agent per workspace at a time unless you add separate worktrees or separate mounted workspace copies.
-
-The telemetry verification loop requires network access to the shared Docker network. Treat the container as the sandbox boundary and avoid Codex modes that disable network access when running `scripts/verify_bag_topic_replay.sh`.
-
-## Autonomous Harness
-
-The autonomous harness starts after the external `grill-with-docs` session. The approved handoff files are already present in `.harness/project_spec.md`, `.harness/CONTEXT.md`, and `.harness/APPROVED`.
-
-Run the loop from inside the agent container:
-
-```bash
-python3 .harness/harness.py
-```
-
-If a prior run halted after writing `.harness/orchestrator_state.json`, resume instead:
-
-```bash
-python3 .harness/harness.py --resume
-```
-
-The first phase is `initializer`; there is no interactive grill phase inside this loop.
-
-## Replay Verification
-
-From inside the ROS 1 Noetic agent container workspace, run the replay verification loop with one command:
-
-```bash
-scripts/verify_bag_topic_replay.sh
-```
-
-The command runs a bounded Verification Replay of 10 messages from the default Base Status Topic, validates the Replay Manifest against the source rosbag, fails if the configured Base Status Topic is missing, and checks replay evidence in Jaeger, Loki, Prometheus, and the Grafana replay dashboard datasource paths.
-
-## Developer Checks
-
-From the host, run the complete developer check inside the agent container:
-
-```bash
-docker compose -f docker-compose.agent.yml exec agent scripts/dev_check.sh
-```
-
-To set a deterministic run identifier for Jaeger/Loki/Prometheus lookups:
-
-```bash
-docker compose -f docker-compose.agent.yml exec agent bash -lc \
-  'RUN_ID="dev-$(date +%s)" scripts/dev_check.sh'
-```
-
-Inside the agent container, the equivalent command is:
-
-```bash
-scripts/dev_check.sh
-```
-
-`scripts/dev_check.sh` runs, in order:
-
-1. `scripts/check_agent_sandbox.sh`
-2. `catkin build --catkin-make-args run_tests`
-3. `catkin_test_results catkin_ws/build`
-4. `scripts/verify_bag_topic_replay.sh`
-
-For a faster local loop when observability is not needed, run only the focused tests inside the agent container:
+Build the catkin workspace inside the agent container:
 
 ```bash
 source /opt/ros/noetic/setup.bash
 cd catkin_ws
 catkin build --catkin-make-args run_tests
-catkin_test_results build
+source devel/setup.bash
 ```
 
-Run the full telemetry verification directly inside the agent container:
+Launch the live telemetry pipeline:
 
 ```bash
-scripts/verify_bag_topic_replay.sh
+roslaunch gpio_node pipeline.launch
 ```
 
-Or with a shorter replay bound:
+The launch file starts:
+
+- `grpc_stub_server`
+- `gpio_node`
+- `charge_control`
+- `grpc_client`
+- `health_monitor`
+- `monitoring_aggregator`
+
+The default OpenTelemetry endpoints are:
+
+- Python OTLP HTTP: `http://otel-collector:4318`
+- C++ OTLP gRPC: `otel-collector:4317`
+
+## Observability
+
+The OpenTelemetry Collector receives OTLP traces, metrics, and logs.
+
+- Traces: Jaeger at `http://localhost:16686`
+- Metrics: Prometheus at `http://localhost:9090`
+- Logs: Elasticsearch with Kibana at `http://localhost:5601`
+- Dashboards: Grafana at `http://localhost:3000`
+
+Grafana provisions the live pipeline and host metrics dashboards from `observability/grafana/dashboards/`.
+
+## Developer Checks
+
+From the host:
 
 ```bash
-REPLAY_LIMIT=3 scripts/verify_bag_topic_replay.sh
+docker compose -f docker-compose.agent.yml exec agent scripts/dev_check.sh
 ```
 
-The verification flow exercises the rosbag base-status replayer and queries Jaeger, Loki, Prometheus, and Grafana for correlated telemetry evidence.
+Inside the agent container:
+
+```bash
+scripts/dev_check.sh
+```
+
+`scripts/dev_check.sh` runs:
+
+1. `scripts/check_agent_sandbox.sh`
+2. live pipeline source-layout checks
+3. `catkin build --catkin-make-args run_tests`
+4. `catkin_test_results catkin_ws/build`
+5. `roslaunch --files gpio_node pipeline.launch`
+
+For a fast structural check:
+
+```bash
+./init.sh --check
+```
+
+Running `./init.sh` delegates to `scripts/dev_check.sh`.

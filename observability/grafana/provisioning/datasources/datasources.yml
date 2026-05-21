@@ -8,11 +8,18 @@ datasources:
     url: http://prometheus:9090
     isDefault: true
 
-  - name: Loki
-    uid: Loki
-    type: loki
+  - name: Elasticsearch
+    uid: Elasticsearch
+    type: elasticsearch
     access: proxy
-    url: http://loki:3100
+    url: http://elasticsearch:9200
+    database: otel-logs
+    jsonData:
+      esVersion: "8.0.0"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: log.level
+      maxConcurrentShardRequests: 5
 
   - name: Jaeger
     uid: Jaeger

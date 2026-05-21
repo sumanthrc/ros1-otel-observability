@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>gpio_node OpenTelemetry Observability Report</title>
+  <style>
+    :root {
+      --bg: #f7f8fb;
+      --ink: #18212f;
+      --muted: #5d6878;
+      --line: #d8dde6;
+      --panel: #ffffff;
+      --accent: #0b6bcb;
+      --accent-2: #087f5b;
+      --warn: #9a5b00;
+      --risk: #b42318;
+      --code-bg: #111827;
+      --code-ink: #e7edf7;
+      --chip: #eef4ff;
+      --green: #e9f7ef;
+      --amber: #fff4df;
+      --red: #fff0ef;
+      --purple: #f3efff;
+      --shadow: 0 10px 30px rgba(24, 33, 47, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .shell {
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      gap: 22px;
+      max-width: 1500px;
+      margin: 0 auto;
+      padding: 22px;
+    }
+    aside {
+      position: sticky;
+      top: 18px;
+      align-self: start;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: var(--shadow);
+    }
+    aside h2 {
+      margin: 0 0 10px;
+      font-size: 14px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+    nav a {
+      display: block;
+      padding: 7px 8px;
+      border-radius: 6px;
+      color: var(--ink);
+      font-size: 14px;
+    }
+    nav a:hover {
+      background: var(--chip);
+      text-decoration: none;
+    }
+    main { min-width: 0; }
+    header.hero {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 28px;
+      box-shadow: var(--shadow);
+      margin-bottom: 18px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 34px;
+      line-height: 1.12;
+      letter-spacing: 0;
+    }
+    .subtitle {
+      color: var(--muted);
+      max-width: 950px;
+      margin: 0;
+      font-size: 16px;
+    }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 18px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--chip);
+      color: #1f4f86;
+      border: 1px solid #d5e4ff;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    section {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+      margin: 18px 0;
+    }
+    section h2 {
+      margin: 0 0 14px;
+      font-size: 23px;
+      line-height: 1.2;
+    }
+    h3 {
+      margin: 18px 0 8px;
+      font-size: 17px;
+    }
+    p { margin: 8px 0 12px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 14px;
+    }
+    .card {
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fff;
+    }
+    .span-3 { grid-column: span 3; }
+    .span-4 { grid-column: span 4; }
+    .span-6 { grid-column: span 6; }
+    .span-8 { grid-column: span 8; }
+    .span-12 { grid-column: span 12; }
+    .metric {
+      font-size: 28px;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+    .label { color: var(--muted); font-size: 13px; }
+    .ok { background: var(--green); border-color: #bde8cf; }
+    .warn { background: var(--amber); border-color: #f2d39a; }
+    .risk { background: var(--red); border-color: #f2bbb6; }
+    .info { background: var(--purple); border-color: #d9cdfb; }
+    .flow-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fbfcff;
+      padding: 10px;
+    }
+    svg { max-width: 100%; height: auto; display: block; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+      vertical-align: -1px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 10px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f4f8;
+      color: #344054;
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 0.92em;
+      background: #eef1f6;
+      padding: 1px 4px;
+      border-radius: 4px;
+    }
+    pre {
+      margin: 0;
+      overflow-x: auto;
+      background: var(--code-bg);
+      color: var(--code-ink);
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 13px;
+      line-height: 1.48;
+      tab-size: 2;
+    }
+    pre code {
+      background: transparent;
+      color: inherit;
+      padding: 0;
+      border-radius: 0;
+      font-size: inherit;
+    }
+    .snippet {
+      border: 1px solid #263244;
+      border-radius: 8px;
+      overflow: hidden;
+      background: var(--code-bg);
+      margin: 12px 0;
+    }
+    .snippet-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      padding: 10px 12px;
+      background: #1f2937;
+      color: #dbe5f4;
+      font-size: 13px;
+    }
+    button {
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--ink);
+      border-radius: 6px;
+      padding: 7px 10px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    .copy {
+      background: #243244;
+      color: #fff;
+      border-color: #3c4b60;
+      padding: 5px 9px;
+      font-size: 12px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .tab.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 14px;
+    }
+    .filter.active {
+      background: #103e6f;
+      color: #fff;
+      border-color: #103e6f;
+    }
+    .tag {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--line);
+      background: #f7f9fc;
+      color: #475467;
+    }
+    .tag.high { background: var(--red); border-color: #f2bbb6; color: #8a1f16; }
+    .tag.med { background: var(--amber); border-color: #f2d39a; color: #7a4a00; }
+    .tag.low { background: var(--green); border-color: #bde8cf; color: #14633d; }
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: #f2f7ff;
+      padding: 12px 14px;
+      border-radius: 6px;
+      margin: 12px 0;
+    }
+    .source-list li { margin: 8px 0; }
+    .small { color: var(--muted); font-size: 13px; }
+    @media (max-width: 950px) {
+      .shell { grid-template-columns: 1fr; padding: 12px; }
+      aside { position: relative; top: auto; }
+      .span-3, .span-4, .span-6, .span-8 { grid-column: span 12; }
+      h1 { font-size: 28px; }
+      section { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <aside>
+      <h2>Contents</h2>
+      <nav>
+        <a href="#glance">At A Glance</a>
+        <a href="#flow">System Flow</a>
+        <a href="#signals">Signal Inventory</a>
+        <a href="#snippets">Key Code</a>
+        <a href="#stack">Observability Stack</a>
+        <a href="#docs">Official Docs Cross-Check</a>
+        <a href="#improvements">Improvements</a>
+        <a href="#verify">Verification</a>
+        <a href="#sources">Sources</a>
+      </nav>
+    </aside>
+
+    <main>
+      <header class="hero">
+        <h1>gpio_node OpenTelemetry Observability Report</h1>
+        <p class="subtitle">
+          A codebase learning artifact for the ROS 1 live telemetry pipeline: how trace context moves through ROS and gRPC,
+          where metrics and logs go, which backend services are active, and what should be improved next.
+        </p>
+        <div class="meta">
+          <span class="pill">Workspace: /workspace/ros1-otel</span>
+          <span class="pill">Primary node: gpio_node</span>
+          <span class="pill">Signals: traces, metrics, logs</span>
+          <span class="pill">Backends: Jaeger, Prometheus, Elasticsearch/Kibana, Grafana</span>
+        </div>
+      </header>
+
+      <section id="glance">
+        <h2>At A Glance</h2>
+        <div class="grid">
+          <div class="card span-3 ok">
+            <div class="metric">10</div>
+            <div class="label">active catkin packages in the live pipeline build</div>
+          </div>
+          <div class="card span-3 ok">
+            <div class="metric">3</div>
+            <div class="label">telemetry signals routed through the Collector</div>
+          </div>
+          <div class="card span-3 warn">
+            <div class="metric">2</div>
+            <div class="label">language helper APIs: Python and C++</div>
+          </div>
+          <div class="card span-3 info">
+            <div class="metric">1</div>
+            <div class="label">root producer: gpio_node on /status/base_status</div>
+          </div>
+        </div>
+
+        <div class="callout">
+          <strong>Current shape:</strong> `gpio_node` creates a producer span for each `MobileBaseStatus`,
+          injects W3C trace context into `TraceMetadata`, publishes `MonitoredStatus`, and downstream ROS/gRPC nodes
+          continue the trace. The OpenTelemetry Collector receives OTLP, fans traces to Jaeger, metrics to Prometheus,
+          and logs to Elasticsearch/Kibana.
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Area</th>
+              <th>What exists now</th>
+              <th>Learning takeaway</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Trace propagation</td>
+              <td>Explicit ROS message carrier: `TraceMetadata` is injected by `gpio_node` and extracted by consumers.</td>
+              <td>ROS 1 does not carry distributed tracing context automatically. The carrier field is the cross-node contract.</td>
+            </tr>
+            <tr>
+              <td>Metric export</td>
+              <td>Python nodes use OTLP/HTTP metrics; C++ nodes create metrics through `opentelemetry-cpp` and export through the C++ helper.</td>
+              <td>The Collector exposes a Prometheus scrape endpoint at `otel-collector:9464`, then Prometheus scrapes it.</td>
+            </tr>
+            <tr>
+              <td>Logs</td>
+              <td>The Collector accepts OTLP logs and tails `.ros/log/**/*.log`, parsing trace/span prefixes when present.</td>
+              <td>C++ traced log macros currently produce better trace-correlated ROS logs than most Python nodes.</td>
+            </tr>
+            <tr>
+              <td>Dashboards</td>
+              <td>Grafana provisions Prometheus, Elasticsearch, and Jaeger datasources plus live pipeline dashboards.</td>
+              <td>Dashboard JSON is versioned locally and mounted read-only into Grafana.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="flow">
+        <h2>System Flow</h2>
+        <div class="flow-wrap">
+          <svg viewBox="0 0 1220 520" role="img" aria-label="ROS 1 OpenTelemetry signal flow">
+            <defs>
+              <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L8,3 z" fill="#344054"></path>
+              </marker>
+              <style>
+                .box { fill:#fff; stroke:#b9c2cf; stroke-width:1.5; rx:8; }
+                .ros { fill:#e9f7ef; stroke:#6ac28f; }
+                .otel { fill:#eef4ff; stroke:#77a7e8; }
+                .backend { fill:#fff4df; stroke:#d59a38; }
+                .text { font: 14px system-ui, sans-serif; fill:#18212f; }
+                .smallText { font: 12px system-ui, sans-serif; fill:#5d6878; }
+                .line { stroke:#344054; stroke-width:1.6; marker-end:url(#arrow); fill:none; }
+                .dash { stroke-dasharray:6 5; }
+              </style>
+            </defs>
+
+            <rect class="box ros" x="35" y="130" width="155" height="72"></rect>
+            <text class="text" x="58" y="160">/status/base_status</text>
+            <text class="smallText" x="62" y="183">MobileBaseStatus</text>
+
+            <rect class="box ros" x="245" y="108" width="175" height="116"></rect>
+            <text class="text" x="292" y="142">gpio_node</text>
+            <text class="smallText" x="270" y="167">root span</text>
+            <text class="smallText" x="270" y="188">attributes + gauges</text>
+            <text class="smallText" x="270" y="209">TraceMetadata inject</text>
+
+            <rect class="box ros" x="475" y="130" width="170" height="72"></rect>
+            <text class="text" x="505" y="160">/monitored/base_status</text>
+            <text class="smallText" x="518" y="183">MonitoredStatus</text>
+
+            <rect class="box ros" x="700" y="30" width="185" height="80"></rect>
+            <text class="text" x="742" y="63">charge_control</text>
+            <text class="smallText" x="730" y="86">consumer span + decisions</text>
+
+            <rect class="box ros" x="700" y="135" width="185" height="80"></rect>
+            <text class="text" x="750" y="168">grpc_client</text>
+            <text class="smallText" x="721" y="191">client span + gRPC metadata</text>
+
+            <rect class="box ros" x="700" y="240" width="185" height="80"></rect>
+            <text class="text" x="742" y="273">health_monitor</text>
+            <text class="smallText" x="733" y="296">C++ consumer + ROS logs</text>
+
+            <rect class="box ros" x="700" y="345" width="185" height="80"></rect>
+            <text class="text" x="718" y="378">monitoring_aggregator</text>
+            <text class="smallText" x="724" y="401">latency histogram + count</text>
+
+            <rect class="box ros" x="940" y="135" width="180" height="80"></rect>
+            <text class="text" x="975" y="168">grpc_stub_server</text>
+            <text class="smallText" x="970" y="191">server span from metadata</text>
+
+            <rect class="box otel" x="490" y="455" width="210" height="50"></rect>
+            <text class="text" x="530" y="485">OpenTelemetry Collector</text>
+
+            <rect class="box backend" x="760" y="450" width="95" height="48"></rect>
+            <text class="text" x="787" y="480">Jaeger</text>
+            <rect class="box backend" x="875" y="450" width="115" height="48"></rect>
+            <text class="text" x="895" y="480">Prometheus</text>
+            <rect class="box backend" x="1010" y="450" width="145" height="48"></rect>
+            <text class="text" x="1030" y="480">Elasticsearch</text>
+
+            <path class="line" d="M190 166 L245 166"></path>
+            <path class="line" d="M420 166 L475 166"></path>
+            <path class="line" d="M645 166 C675 166 675 70 700 70"></path>
+            <path class="line" d="M645 166 L700 175"></path>
+            <path class="line" d="M645 166 C675 166 675 280 700 280"></path>
+            <path class="line" d="M645 166 C675 166 675 385 700 385"></path>
+            <path class="line" d="M885 175 L940 175"></path>
+
+            <path class="line dash" d="M332 224 C332 330 520 350 585 455"></path>
+            <path class="line dash" d="M792 110 C790 320 605 335 585 455"></path>
+            <path class="line dash" d="M792 215 C790 320 625 335 600 455"></path>
+            <path class="line dash" d="M792 320 C790 385 650 405 620 455"></path>
+            <path class="line dash" d="M792 425 C790 445 700 445 655 455"></path>
+            <path class="line dash" d="M1030 215 C1030 330 700 340 655 455"></path>
+
+            <path class="line" d="M700 480 L760 474"></path>
+            <path class="line" d="M700 480 L875 474"></path>
+            <path class="line" d="M700 480 L1010 474"></path>
+          </svg>
+        </div>
+        <div class="legend">
+          <span><span class="dot" style="background:#e9f7ef"></span>ROS/gRPC workload</span>
+          <span><span class="dot" style="background:#eef4ff"></span>Collector boundary</span>
+          <span><span class="dot" style="background:#fff4df"></span>Storage/query backend</span>
+          <span>Dashed lines are OTLP/log export paths.</span>
+        </div>
+      </section>
+
+      <section id="signals">
+        <h2>Signal Inventory</h2>
+        <div class="toolbar" aria-label="Signal filters">
+          <button class="filter active" data-filter="all">All</button>
+          <button class="filter" data-filter="trace">Traces</button>
+          <button class="filter" data-filter="metric">Metrics</button>
+          <button class="filter" data-filter="log">Logs</button>
+        </div>
+        <table id="signal-table">
+          <thead>
+            <tr>
+              <th>Signal</th>
+              <th>Producer</th>
+              <th>Implementation</th>
+              <th>Backend</th>
+              <th>Notes</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-kind="trace">
+              <td><span class="tag">trace</span> `gpio_node::publish_base_status`</td>
+              <td>`gpio_node`</td>
+              <td>Root producer span with base-status attributes.</td>
+              <td>Collector -> Jaeger</td>
+              <td>The span is the root for downstream ROS and gRPC work.</td>
+            </tr>
+            <tr data-kind="trace">
+              <td><span class="tag">trace</span> child spans</td>
+              <td>`charge_control`, `grpc_client`, `grpc_stub_server`, C++ consumers</td>
+              <td>Extract context, attach it, then start a consumer/client/server span.</td>
+              <td>Collector -> Jaeger</td>
+              <td>Shows parent-child propagation across ROS topic and gRPC boundaries.</td>
+            </tr>
+            <tr data-kind="metric">
+              <td><span class="tag">metric</span> battery gauges</td>
+              <td>`gpio_node`</td>
+              <td>`robot.battery.voltage`, `robot.battery.charge`, `robot.charger.current`, `robot.pcb.temperature`.</td>
+              <td>Collector Prometheus exporter -> Prometheus -> Grafana</td>
+              <td>Observable gauges report latest received message values.</td>
+            </tr>
+            <tr data-kind="metric">
+              <td><span class="tag">metric</span> heartbeat</td>
+              <td>Python helper</td>
+              <td>`ros.node.heartbeat.time` updated by `record_node_heartbeat`.</td>
+              <td>Prometheus/Grafana</td>
+              <td>Useful for "node alive" dashboard panels.</td>
+            </tr>
+            <tr data-kind="metric">
+              <td><span class="tag">metric</span> decision and backend counters</td>
+              <td>`charge_control`, `grpc_client`, `monitoring_aggregator`</td>
+              <td>Decision counter, gRPC failure counter, aggregation counter/histogram.</td>
+              <td>Prometheus/Grafana</td>
+              <td>Robot gauges, decision counters, gRPC failure counters, and aggregation instruments now use the shared schema.</td>
+            </tr>
+            <tr data-kind="log">
+              <td><span class="tag">log</span> ROS logs</td>
+              <td>ROS nodes</td>
+              <td>Collector `filelog/ros` tails `.ros/log/**/*.log` and parses trace prefixes.</td>
+              <td>Elasticsearch/Kibana and Grafana Elasticsearch datasource</td>
+              <td>C++ `ROS_*_TRACED` logs are best correlated today.</td>
+            </tr>
+            <tr data-kind="log">
+              <td><span class="tag">log</span> OTLP logs</td>
+              <td>Python helper `emit_log`</td>
+              <td>Manual OTLP/HTTP JSON payload to `/v1/logs`.</td>
+              <td>Elasticsearch/Kibana</td>
+              <td>The helper exists, but live nodes mostly use `rospy.loginfo` directly.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="snippets">
+        <h2>Key Code Snippets</h2>
+        <div class="tabs">
+          <button class="tab active" data-tab="root-span">Root Span</button>
+          <button class="tab" data-tab="helper">Python Helper</button>
+          <button class="tab" data-tab="context">Consumer Context</button>
+          <button class="tab" data-tab="collector">Collector</button>
+          <button class="tab" data-tab="cpp">C++ Helper</button>
+        </div>
+
+        <div class="tab-panel active" id="root-span">
+          <p><strong>Why it matters:</strong> this is the root of the trace tree. Everything downstream depends on `TraceMetadata` being injected while this span is active.</p>
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>catkin_ws/src/gpio_node/scripts/gpio_node.py:40-70</span>
+              <button class="copy" data-copy="code-root">Copy</button>
+            </div>
+            <pre><code id="code-root">def _callback(msg: MobileBaseStatus) -> None:
+    tracer = otel_py.get_tracer(NODE_ID)
+    with tracer.start_as_current_span(
+        "gpio_node::publish_base_status",
+        kind=trace.SpanKind.PRODUCER,
+    ) as span:
+        span.set_attribute(attr.ROS_NODE_NAME, NODE_ID)
+        span.set_attribute(attr.ROS_TOPIC_NAME, INPUT_TOPIC)
+        span.set_attribute(attr.ROBOT_DOCK_DOCKED, msg.docked)
+        span.set_attribute(attr.ROBOT_CHARGER_CHARGING, msg.charging)
+        span.set_attribute(attr.ROBOT_CHARGER_FAULT, msg.charger_fault)
+        span.set_attribute(attr.ROBOT_SAFETY_ESTOP, msg.emergency_switch_pressed)
+        span.set_attribute(attr.ROBOT_MOTOR_RELAY_ENABLED, msg.motor_relay_enabled)
+        span.set_attribute(attr.ROBOT_MOTION_STATE, int(msg.motion_state))
+
+        out = MonitoredStatus()
+        out.payload = msg
+        out.trace_metadata = _inject_to_ros_msg()
+        out.node_id = NODE_ID
+        out.received_at = time.time()
+
+        _pub.publish(out)
+        otel_py.record_node_heartbeat(NODE_ID)</code></pre>
+          </div>
+          <p class="small">Observation: low-cardinality state and safety fields are span attributes. Frequently changing numeric robot fields are exported as metrics instead.</p>
+        </div>
+
+        <div class="tab-panel" id="helper">
+          <p><strong>Why it matters:</strong> the helper centralizes resource identity, OTLP endpoints, trace context injection/extraction, heartbeat, and flush behavior.</p>
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>catkin_ws/src/ros_opentelemetry_py/src/ros_opentelemetry_py/__init__.py:54-105</span>
+              <button class="copy" data-copy="code-helper">Copy</button>
+            </div>
+            <pre><code id="code-helper">def _endpoint(signal: str, otlp_endpoint: Optional[str]) -> str:
+    env_name = f"OTEL_EXPORTER_OTLP_{signal.upper()}_ENDPOINT"
+    if os.environ.get(env_name):
+        return os.environ[env_name]
+    base = otlp_endpoint or os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT")
+    if base:
+        return f"{base.rstrip('/')}/v1/{signal}"
+    return f"http://otel-collector:4318/v1/{signal}"
+
+resource = Resource.create(
+    {
+        "service.name": component_name,
+        "service.namespace": "ros1-otel",
+    }
+)
+
+trace_provider.add_span_processor(
+    BatchSpanProcessor(
+        OTLPSpanExporter(
+            **_exporter_kwargs(_endpoint("traces", otlp_endpoint), exporter_timeout_seconds)
+        )
+    )
+)
+
+reader = PeriodicExportingMetricReader(
+    OTLPMetricExporter(
+        **_exporter_kwargs(_endpoint("metrics", otlp_endpoint), exporter_timeout_seconds)
+    ),
+    export_interval_millis=1000,
+)</code></pre>
+          </div>
+          <p class="small">Observation: `service.name` and `service.namespace` align with OpenTelemetry service semantic conventions. Live pipeline attribute and metric names now live in `ros_opentelemetry_py.attributes`.</p>
+        </div>
+
+        <div class="tab-panel" id="context">
+          <p><strong>Why it matters:</strong> extracting and attaching parent context before starting a span is what makes a trace cross ROS process boundaries.</p>
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>catkin_ws/src/charge_control/scripts/charge_control.py:34-72</span>
+              <button class="copy" data-copy="code-context">Copy</button>
+            </div>
+            <pre><code id="code-context">def _callback(msg: MonitoredStatus) -> None:
+    parent_ctx = otel_py.extract_trace_context(msg.trace_metadata)
+    tracer = otel_py.get_tracer(NODE_ID)
+
+    from opentelemetry.context import attach, detach
+    token = attach(parent_ctx)
+    try:
+        with tracer.start_as_current_span(
+            "charge_control::evaluate_charge_state",
+            kind=trace.SpanKind.CONSUMER,
+        ) as span:
+            p = msg.payload
+            decision = _decide(msg)
+            span.set_attribute(attr.ROS_NODE_NAME, NODE_ID)
+            span.set_attribute(attr.ROS_TOPIC_NAME, INPUT_TOPIC)
+            span.set_attribute(attr.ROBOT_DOCK_DOCKED, p.docked)
+            span.set_attribute(attr.ROBOT_CHARGER_CHARGING, p.charging)
+            span.set_attribute(attr.ROBOT_CHARGER_FAULT, p.charger_fault)
+            span.set_attribute(attr.ROBOT_CHARGER_DECISION, decision)
+            if p.charger_fault:
+                span.set_status(trace.Status(trace.StatusCode.ERROR, "charger_fault=True"))
+            otel_py.record_node_heartbeat(NODE_ID)
+    finally:
+        detach(token)</code></pre>
+          </div>
+          <p class="small">Observation: the `finally: detach(token)` pattern is important. Without it, context can leak into unrelated callbacks in long-running processes.</p>
+        </div>
+
+        <div class="tab-panel" id="collector">
+          <p><strong>Why it matters:</strong> the Collector is the vendor boundary. Application nodes send OTLP; backend-specific routing belongs here.</p>
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>observability/otel-collector.yaml:79-96</span>
+              <button class="copy" data-copy="code-collector">Copy</button>
+            </div>
+            <pre><code id="code-collector">service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/ros1, batch]
+      exporters: [otlp/jaeger]
+    metrics:
+      receivers: [otlp]
+      processors: [resource/ros1, batch]
+      exporters: [prometheus]
+    metrics/hostmetrics:
+      receivers: [hostmetrics]
+      processors: [resourcedetection/system, batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp, filelog/ros]
+      processors: [resource/ros1, batch]
+      exporters: [elasticsearch/logs]</code></pre>
+          </div>
+          <p class="small">Observation: this follows the official Collector mental model: receivers -> processors -> exporters, per signal pipeline.</p>
+        </div>
+
+        <div class="tab-panel" id="cpp">
+          <p><strong>Why it matters:</strong> the C++ helper mirrors the Python context carrier pattern and adds trace-prefixed ROS logging macros.</p>
+          <div class="snippet">
+            <div class="snippet-head">
+              <span>catkin_ws/src/ros_opentelemetry_cpp/include/ros_opentelemetry_cpp/ros_opentelemetry_cpp.hpp:95-133</span>
+              <button class="copy" data-copy="code-cpp">Copy</button>
+            </div>
+            <pre><code id="code-cpp">GlobalPropagator::SetGlobalPropagator(
+    otel::nostd::shared_ptr&lt;ctxprop::TextMapPropagator&gt;(
+        new traceprop::HttpTraceContext()));
+
+inline auto inject_trace_context()
+    -&gt; ros_opentelemetry_interfaces::TraceMetadata {
+  std::map&lt;std::string, std::string&gt; carrier;
+  MapCarrier car(carrier);
+  GlobalPropagator::GetGlobalPropagator()-&gt;Inject(
+      car, ctx::RuntimeContext::GetCurrent());
+  ros_opentelemetry_interfaces::TraceMetadata msg;
+  for (auto &amp;kv : carrier) {
+    ros_opentelemetry_interfaces::KeyValue pair;
+    pair.key = kv.first;
+    pair.value = kv.second;
+    msg.context.push_back(std::move(pair));
+  }
+  return msg;
+}
+
+inline auto extract_trace_context(
+    const ros_opentelemetry_interfaces::TraceMetadata *trace_context)
+    -&gt; ctx::Context { ... }</code></pre>
+          </div>
+          <p class="small">Observation: the C++ implementation explicitly installs W3C TraceContext propagation. That makes it interoperable with Python and gRPC metadata propagation.</p>
+        </div>
+      </section>
+
+      <section id="stack">
+        <h2>Existing Observability Stack</h2>
+        <div class="grid">
+          <div class="card span-6">
+            <h3>Collector ingress and routing</h3>
+            <table>
+              <tbody>
+                <tr><td>OTLP/gRPC</td><td>`0.0.0.0:4317` for C++ and Jaeger exporter path.</td></tr>
+                <tr><td>OTLP/HTTP</td><td>`0.0.0.0:4318` for Python traces, metrics, and logs.</td></tr>
+                <tr><td>Prometheus exporter</td><td>`0.0.0.0:9464`, scraped by Prometheus.</td></tr>
+                <tr><td>File logs</td><td>Reads `.ros/log/**/*.log`, parses optional trace/span prefixes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card span-6">
+            <h3>Backend services</h3>
+            <table>
+              <tbody>
+                <tr><td>Jaeger</td><td>Trace query UI on `16686`; all-in-one has OTLP enabled.</td></tr>
+                <tr><td>Prometheus</td><td>Scrapes Collector at `otel-collector:9464` every 5s.</td></tr>
+                <tr><td>Elasticsearch/Kibana</td><td>Stores and explores logs in `otel-logs` data stream/index pattern.</td></tr>
+                <tr><td>Grafana</td><td>Provisioned datasources: Prometheus, Elasticsearch, Jaeger.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <h3>Collector vs Backend Responsibilities</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>Responsibility</th>
+              <th>Currently handled by</th>
+              <th>Good boundary?</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>OTLP protocol termination</td>
+              <td>OpenTelemetry Collector</td>
+              <td><span class="tag low">yes</span> Nodes are not coupled to backend APIs.</td>
+            </tr>
+            <tr>
+              <td>Trace storage/query</td>
+              <td>Jaeger, backed by Elasticsearch in compose</td>
+              <td><span class="tag low">yes for local stack</span> Consider storage retention for long runs.</td>
+            </tr>
+            <tr>
+              <td>Metric scraping</td>
+              <td>Prometheus scrapes Collector exporter</td>
+              <td><span class="tag low">yes</span> Standard Prometheus model.</td>
+            </tr>
+            <tr>
+              <td>Log indexing</td>
+              <td>Collector Elasticsearch exporter</td>
+              <td><span class="tag med">watch</span> Add retry/queue and mapping checks before production use.</td>
+            </tr>
+            <tr>
+              <td>Dashboards</td>
+              <td>Grafana file provisioning</td>
+              <td><span class="tag low">yes</span> Versioned dashboard JSON is a good local workflow.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="docs">
+        <h2>Official Docs Cross-Check</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Official guidance</th>
+              <th>What this codebase does</th>
+              <th>Assessment</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>OpenTelemetry Collector pipelines are built from receivers, processors, and exporters.</td>
+              <td>`otel-collector.yaml` defines separate traces, metrics, hostmetrics, and logs pipelines.</td>
+              <td><span class="tag low">aligned</span></td>
+            </tr>
+            <tr>
+              <td>OTLP supports gRPC and HTTP transports; default gRPC port is 4317.</td>
+              <td>Collector exposes 4317 and 4318. Python uses HTTP; C++ uses gRPC.</td>
+              <td><span class="tag low">aligned</span></td>
+            </tr>
+            <tr>
+              <td>OpenTelemetry resources should identify services with `service.name`; `service.namespace` groups related services.</td>
+              <td>Python and C++ helpers set `service.name`, `service.namespace`, `service.version`, and `service.instance.id`; log ingestion preserves or promotes those fields for filtering.</td>
+              <td><span class="tag low">aligned</span></td>
+            </tr>
+            <tr>
+              <td>Prometheus scrape configs define jobs and static targets when service discovery is not used.</td>
+              <td>`prometheus.yml` has static jobs for `otel-collector:9464` and Prometheus itself.</td>
+              <td><span class="tag low">aligned</span></td>
+            </tr>
+            <tr>
+              <td>Grafana provisioning can manage datasources and dashboards from files.</td>
+              <td>Compose mounts provisioning and dashboard JSON read-only into Grafana.</td>
+              <td><span class="tag low">aligned</span></td>
+            </tr>
+            <tr>
+              <td>The Elasticsearch exporter exists in Collector contrib and can send logs to Elasticsearch.</td>
+              <td>Logs pipeline exports to `elasticsearch/logs` and writes `otel-logs`.</td>
+              <td><span class="tag med">aligned for local use</span>, but needs failure-mode hardening.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="improvements">
+        <h2>Improvement Backlog</h2>
+        <p>Filter by priority to focus the next implementation slice.</p>
+        <div class="toolbar">
+          <button class="priority active" data-priority="all">All</button>
+          <button class="priority" data-priority="high">High</button>
+          <button class="priority" data-priority="med">Medium</button>
+          <button class="priority" data-priority="low">Low</button>
+        </div>
+        <table id="improvement-table">
+          <thead>
+            <tr>
+              <th>Priority</th>
+              <th>Improvement</th>
+              <th>Why it matters</th>
+              <th>Likely files</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-priority="high">
+              <td><span class="tag high">high</span></td>
+              <td>Add a deterministic live pipeline verifier.</td>
+              <td>Current `dev_check.sh` proves build and launch resolution, but not that a sample message reaches Jaeger, Prometheus, Elasticsearch, and Grafana.</td>
+              <td>`scripts/dev_check.sh`, new `scripts/verify_gpio_pipeline.sh`, docs</td>
+            </tr>
+            <tr data-priority="high">
+              <td><span class="tag high">high</span></td>
+              <td>Make Python ROS logs trace-correlated.</td>
+              <td>The Collector can parse trace/span prefixes, but `gpio_node`, `charge_control`, and `grpc_client` mostly call plain `rospy.loginfo`.</td>
+              <td>`ros_opentelemetry_py`, Python node scripts</td>
+            </tr>
+            <tr data-priority="med">
+              <td><span class="tag med">medium</span></td>
+              <td>Extend schema verification to runtime traces.</td>
+              <td>The code now uses shared schema constants; a live verifier should query real spans and metrics to prevent old names from returning.</td>
+              <td>`scripts/verify_gpio_pipeline.sh`, docs</td>
+            </tr>
+            <tr data-priority="med">
+              <td><span class="tag med">medium</span></td>
+              <td>Add Collector health, memory limiter, and retry/queue settings.</td>
+              <td>The current Collector is simple. Production-like runs need health endpoints and bounded memory/backpressure behavior.</td>
+              <td>`observability/otel-collector.yaml`, compose health checks</td>
+            </tr>
+            <tr data-priority="med">
+              <td><span class="tag med">medium</span></td>
+              <td>Pin backend image versions.</td>
+              <td>`latest` images make verification less deterministic over time.</td>
+              <td>`docker-compose.observability.yml`</td>
+            </tr>
+            <tr data-priority="med">
+              <td><span class="tag med">medium</span></td>
+              <td>Pin release and robot identity values in deployment env.</td>
+              <td>The helpers now provide defaults, but production runs should set explicit `ROS_OTEL_SERVICE_VERSION` and `ROS_OTEL_SERVICE_INSTANCE_ID` values for stable filtering.</td>
+              <td>Compose env, deployment docs</td>
+            </tr>
+            <tr data-priority="low">
+              <td><span class="tag low">low</span></td>
+              <td>Split helper API by concern.</td>
+              <td>Tracing, metrics, logs, and ROS carrier utilities live in one module. Small modules would improve learnability.</td>
+              <td>`ros_opentelemetry_py/src/ros_opentelemetry_py/`</td>
+            </tr>
+            <tr data-priority="low">
+              <td><span class="tag low">low</span></td>
+              <td>Document dashboard queries next to metric producers.</td>
+              <td>It keeps dashboards from drifting when metric names change.</td>
+              <td>`observability/grafana/dashboards/`, `docs/verification.md`</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="verify">
+        <h2>Verification Notes</h2>
+        <div class="grid">
+          <div class="card span-6 ok">
+            <h3>Already verified locally</h3>
+            <ul>
+              <li>`scripts/dev_check.sh` passed.</li>
+              <li>All 10 catkin packages built successfully.</li>
+              <li>Package tests reported 6 tests, 0 failures.</li>
+              <li>`roslaunch --files gpio_node pipeline.launch` resolved the active launch file.</li>
+            </ul>
+          </div>
+          <div class="card span-6 warn">
+            <h3>Not yet proven by current checks</h3>
+            <ul>
+              <li>A sample `/status/base_status` message producing an end-to-end trace.</li>
+              <li>Correlated Python logs in Elasticsearch/Kibana.</li>
+              <li>Grafana panel queries returning live non-empty data after a bounded workload.</li>
+              <li>Collector behavior during backend outage or high message volume.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="callout">
+          <strong>Recommended next verifier shape:</strong> start or assume the observability stack, launch the pipeline,
+          publish a small valid `MobileBaseStatus` sample, then query Jaeger for `gpio_node` plus child spans,
+          Prometheus for battery/heartbeat/decision metrics, Elasticsearch for trace-correlated logs, and Grafana dashboard/datasource paths.
+        </div>
+      </section>
+
+      <section id="sources">
+        <h2>Sources And Context</h2>
+        <h3>Local files inspected</h3>
+        <ul class="source-list">
+          <li>`catkin_ws/src/gpio_node/scripts/gpio_node.py`</li>
+          <li>`catkin_ws/src/gpio_node/launch/pipeline.launch`</li>
+          <li>`catkin_ws/src/ros_opentelemetry_py/src/ros_opentelemetry_py/__init__.py`</li>
+          <li>`catkin_ws/src/ros_opentelemetry_cpp/include/ros_opentelemetry_cpp/ros_opentelemetry_cpp.hpp`</li>
+          <li>`catkin_ws/src/charge_control/scripts/charge_control.py`</li>
+          <li>`catkin_ws/src/grpc_client/scripts/grpc_client.py` and `stub_server.py`</li>
+          <li>`catkin_ws/src/health_monitor/src/health_monitor_node.cpp`</li>
+          <li>`catkin_ws/src/monitoring_aggregator/src/monitoring_aggregator_node.cpp`</li>
+          <li>`observability/otel-collector.yaml`, `prometheus.yml`, Grafana provisioning, dashboards, and compose files</li>
+        </ul>
+
+        <h3>Official documentation referenced</h3>
+        <ul class="source-list">
+          <li><a href="https://opentelemetry.io/docs/collector/architecture/">OpenTelemetry Collector architecture</a></li>
+          <li><a href="https://opentelemetry.io/docs/collector/configuration/">OpenTelemetry Collector configuration</a></li>
+          <li><a href="https://opentelemetry.io/docs/specs/otlp/">OpenTelemetry Protocol specification</a></li>
+          <li><a href="https://opentelemetry.io/docs/languages/python/exporters/">OpenTelemetry Python exporters</a></li>
+          <li><a href="https://opentelemetry.io/docs/specs/semconv/resource/service/">OpenTelemetry service semantic conventions</a></li>
+          <li><a href="https://www.jaegertracing.io/docs/1.25/deployment/">Jaeger deployment docs</a></li>
+          <li><a href="https://prometheus.io/docs/operating/configuration/">Prometheus configuration docs</a></li>
+          <li><a href="https://grafana.com/docs/grafana/latest/administration/provisioning/">Grafana provisioning docs</a></li>
+          <li><a href="https://opentelemetry.io/docs/collector/components/exporter/">OpenTelemetry Collector exporters list</a></li>
+          <li><a href="https://www.elastic.co/docs/reference/edot-collector/components/elasticsearchexporter">Elastic docs for Elasticsearch exporter behavior</a></li>
+        </ul>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const tabs = document.querySelectorAll(".tab");
+    const panels = document.querySelectorAll(".tab-panel");
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.classList.remove("active"));
+        panels.forEach((p) => p.classList.remove("active"));
+        tab.classList.add("active");
+        document.getElementById(tab.dataset.tab).classList.add("active");
+      });
+    });
+
+    document.querySelectorAll(".copy").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const id = button.dataset.copy;
+        const text = document.getElementById(id).innerText;
+        try {
+          await navigator.clipboard.writeText(text);
+          const original = button.textContent;
+          button.textContent = "Copied";
+          setTimeout(() => button.textContent = original, 1000);
+        } catch (_err) {
+          button.textContent = "Select text";
+        }
+      });
+    });
+
+    const signalButtons = document.querySelectorAll(".filter");
+    const signalRows = document.querySelectorAll("#signal-table tbody tr");
+    signalButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const filter = button.dataset.filter;
+        signalButtons.forEach((b) => b.classList.remove("active"));
+        button.classList.add("active");
+        signalRows.forEach((row) => {
+          row.style.display = filter === "all" || row.dataset.kind === filter ? "" : "none";
+        });
+      });
+    });
+
+    const priorityButtons = document.querySelectorAll(".priority");
+    const improvementRows = document.querySelectorAll("#improvement-table tbody tr");
+    priorityButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const filter = button.dataset.priority;
+        priorityButtons.forEach((b) => b.classList.remove("active"));
+        button.classList.add("active");
+        improvementRows.forEach((row) => {
+          row.style.display = filter === "all" || row.dataset.priority === filter ? "" : "none";
+        });
+      });
+    });
+  </script>
+</body>
+</html>

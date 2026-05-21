@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<package format="2">
+  <name>ros1_otel_pipeline_msgs</name>
+  <version>0.1.0</version>
+  <description>Pipeline message types: MonitoredStatus carries payload + trace context.</description>
+  <maintainer email="dev@example.com">ros1-otel</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>catkin</buildtool_depend>
+  <build_depend>message_generation</build_depend>
+  <build_depend>exr_msgs</build_depend>
+  <build_depend>ros_opentelemetry_interfaces</build_depend>
+  <exec_depend>message_runtime</exec_depend>
+  <exec_depend>exr_msgs</exec_depend>
+  <exec_depend>ros_opentelemetry_interfaces</exec_depend>
+</package>

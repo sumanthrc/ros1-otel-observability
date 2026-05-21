@@ -1,0 +1,4 @@
+interface:
+  display_name: "HTML Creator"
+  short_description: "Generate rich task-tailored HTML artifacts"
+  default_prompt: "Use $html-creator to turn this request into a polished, task-tailored HTML artifact."

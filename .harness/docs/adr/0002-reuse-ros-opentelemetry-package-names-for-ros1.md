@@ -1,3 +1,0 @@
-# Reuse ros-opentelemetry package names for ROS 1
-
-The ROS 1 telemetry implementation will use the same package names as the existing ROS 2 implementation: `ros_opentelemetry_interfaces`, `ros_opentelemetry_py`, and `ros_opentelemetry_cpp`. It will also keep the same user-facing API shape for tracer setup, trace-context injection/extraction, and traced logging where ROS 1 permits it. This trades some cross-workspace ambiguity for API and documentation continuity, so examples and instrumentation guidance can describe the same concepts across ROS 1 and ROS 2 while the workspaces remain separated by container and build system.

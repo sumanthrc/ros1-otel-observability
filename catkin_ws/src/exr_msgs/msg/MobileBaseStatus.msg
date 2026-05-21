@@ -1,0 +1,15 @@
+std_msgs/Header header
+float32 battery_voltage
+float32 battery_charge_percentage
+float32 charge_current
+bool docked
+bool charging
+bool charger_fault
+bool emergency_switch_pressed
+bool motor_relay_enabled
+uint8 motion_state
+uint8 MOTION_STATE_STATIONARY=0
+uint8 MOTION_STATE_MOVE_FORWARD=1
+uint8 MOTION_STATE_MOVE_BACKWARD=2
+uint8 MOTION_STATE_MOVE_COMPLEX=3
+float32 pcb_temperature

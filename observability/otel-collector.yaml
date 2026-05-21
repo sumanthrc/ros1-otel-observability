@@ -6,6 +6,20 @@ receivers:
       http:
         endpoint: 0.0.0.0:4318
 
+  hostmetrics:
+    root_path: /hostfs
+    collection_interval: 30s
+    scrapers:
+      cpu: {}
+      load: {}
+      memory: {}
+      disk: {}
+      filesystem:
+        exclude_mount_points:
+          mount_points: [/dev/*, /proc/*, /sys/*, /run/k3s/*, /var/lib/docker/*, /snap/*]
+          match_type: regexp
+      network: {}
+
   filelog/ros:
     include:
       - /workspace/ros1-otel/.ros/log/**/*.log
@@ -19,7 +33,7 @@ receivers:
         regex: '^(?P<ros_log_body>.*)$'
       - type: regex_parser
         parse_from: attributes.ros_log_body
-        regex: '^(?:.*?\[trace_id=(?P<trace_id>[0-9a-f]{32})\s+span_id=(?P<span_id>[0-9a-f]{16})\]\s*)?(?P<body>.*)$'
+        regex: '^(?:.*?\[(?:service\.name=(?P<service_name>\S+)\s+service\.version=(?P<service_version>\S+)\s+service\.instance\.id=(?P<service_instance_id>\S+)\s+)?trace_id=(?P<trace_id>[0-9a-f]{32})\s+span_id=(?P<span_id>[0-9a-f]{16})\]\s*)?(?P<body>.*)$'
       - type: move
         from: attributes.body
         to: body
@@ -28,6 +42,11 @@ receivers:
 
 processors:
   batch: {}
+  resourcedetection/system:
+    detectors: [env, system]
+    system:
+      hostname_sources: [os]
+    timeout: 2s
   resource/ros1:
     attributes:
       - key: service.namespace
@@ -49,8 +68,10 @@ exporters:
     resource_to_telemetry_conversion:
       enabled: true
 
-  otlphttp/loki:
-    endpoint: http://loki:3100/otlp
+  elasticsearch/logs:
+    endpoints:
+      - http://elasticsearch:9200
+    logs_index: otel-logs
 
   debug:
     verbosity: basic
@@ -65,7 +86,11 @@ service:
       receivers: [otlp]
       processors: [resource/ros1, batch]
       exporters: [prometheus]
+    metrics/hostmetrics:
+      receivers: [hostmetrics]
+      processors: [resourcedetection/system, batch]
+      exporters: [prometheus]
     logs:
       receivers: [otlp, filelog/ros]
       processors: [resource/ros1, batch]
-      exporters: [otlphttp/loki]
+      exporters: [elasticsearch/logs]

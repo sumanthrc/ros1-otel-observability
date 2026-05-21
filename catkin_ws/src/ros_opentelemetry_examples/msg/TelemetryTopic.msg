@@ -1,3 +1,0 @@
-string run_id
-time sent_at
-ros_opentelemetry_interfaces/TraceMetadata trace_metadata
